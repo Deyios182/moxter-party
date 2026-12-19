@@ -1,4 +1,3 @@
-import { arenas } from '../game/arenaRegistry';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bomb,
@@ -53,6 +52,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       ? 'ontouchstart' in window || navigator.maxTouchPoints > 0
       : false
   );
+  const [remainingSec, setRemainingSec] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(Date.now());
 
   const isHost = room.hostId === currentUid;
@@ -65,17 +65,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     MINIGAME_CATALOG[0];
 
   useEffect(() => {
-    if (room.status !== 'playing') return;
-    const interval = setInterval(() => setNowMs(getServerNow()), 100);
+    const interval = setInterval(() => {
+      const now = getServerNow();
+      setNowMs(now);
+      if (room.status === 'playing' && room.roundEndsAt) {
+        setRemainingSec(Math.max(0, (room.roundEndsAt - now) / 1000));
+      } else {
+        setRemainingSec(0);
+      }
+    }, 80);
     return () => clearInterval(interval);
-  }, [room.status]);
-
-  const lights = activeMinigame.id === 'lights_out' ? room.minigameState : null;
-  const end = lights?.lightsPhaseEndsAt ?? room.roundEndsAt;
-  const remainingSec = Math.max(0, (end - Math.max(nowMs, room.countdownEndsAt ?? 0)) / 1000);
-  const hint = lights?.lightsPhase === 'darkness' && lights.lightsShots?.[currentUid]
-    ? '¡Disparo listo! Espera la revelación'
-    : arenas[activeMinigame.id].hint(room);
+  }, [room.status, room.roundEndsAt]);
 
   useEffect(() => {
     return () => {
@@ -167,7 +167,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <span>
                 {me?.alive === false
                   ? '👻 ¡Eliminado! Esperando sobrevivientes...'
-                  : hint}
+                  : room.minigame === 'smash_brawl'
+                  ? '¡A Volar! (Smash) • CLIC o ESPACIO para golpear'
+                  : `${activeMinigame.name}`}
               </span>
             )}
             <span
@@ -297,7 +299,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               {winner ? (
                 <>
                   <h2 className="text-3xl font-extrabold text-ink">
-                    ¡Ganó {winner.name}! 🎉
+                    ¡{winner.name} Sobrevivió! 🎉
                   </h2>
                   <div className="my-1">
                     <PlushieAvatar
@@ -314,7 +316,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               ) : (
                 <>
                   <h2 className="text-3xl font-extrabold text-[#FF2A55] mt-2 mb-2">
-                    ¡Empate! Nadie se lleva el punto.
+                    ¡Mermelada Total! 💥🍓
                   </h2>
                 </>
               )}
@@ -394,9 +396,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       </div>
 
       <p className="mt-2.5 text-xs font-bold text-[#E9D5FF]/80 text-center">
-        <b>{activeMinigame.name}</b> · Muévete con WASD, flechas o joystick.
-            {['red_light', 'zero_safety'].includes(activeMinigame.id) && ' Al agotarse el tiempo gana quien llegue más lejos.'}
-            {['blender', 'falling_floor'].includes(activeMinigame.id) && ' Si sobreviven varios al final, hay empate.'}
+        Muévete con <b>WASD / Flechas</b> • Cuidado cuando <b>Moxter</b> chasquee los dedos y altere las reglas del escenario ✨
       </p>
     </div>
   );

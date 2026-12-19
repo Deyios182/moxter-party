@@ -568,7 +568,7 @@ export function drawPlushieCharacter(
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3.4;
   ctx.beginPath();
-  if (species === 'raccoon' || species === 'cat' || species === 'fox' || species === 'skunk') {
+  if (species === 'raccoon' || species === 'cat') {
     // Mejillas peludas puntiagudas estilo mapache punk
     ctx.moveTo(0, -headR);
     ctx.quadraticCurveTo(headR * 1.05, -headR * 0.7, headR * 1.22, 2);
@@ -595,21 +595,6 @@ export function drawPlushieCharacter(
     ctx.fill();
   }
 
-  if (species === 'dog' || species === 'skunk' || species === 'fox') {
-    ctx.fillStyle = '#FFF2D9';
-    ctx.beginPath();
-    ctx.ellipse(0, 6, 13, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    if (species !== 'fox') {
-      ctx.beginPath();
-      ctx.moveTo(-8, -13);
-      ctx.quadraticCurveTo(0, -16, 8, -13);
-      ctx.quadraticCurveTo(2, -9, 2, 4);
-      ctx.lineTo(-2, 4);
-      ctx.fill();
-    }
-  }
-
   // Dirección de mirada
   const fLen = Math.hypot(facingX, facingY) || 1;
   const lookX = podiumPose ? 0.5 : (facingX / fLen) * 2.0;
@@ -617,8 +602,6 @@ export function drawPlushieCharacter(
 
   // Ojos y expresión facial (Pánico vs Emote)
   drawFacialExpression(ctx, species, emote, isBomb, lookX, lookY, timeSec);
-
-  if (!isBomb) drawSignature(ctx, species, timeSec);
 
   // 6. Accesorio / Sombrero equipado sobre la cabeza
   drawHeadAccessory(ctx, accessory, headR);
@@ -657,53 +640,7 @@ function drawSpeciesTail(
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
 
-  if (species === 'mouse') {
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, 3);
-    ctx.bezierCurveTo(-25, 12, -8, -25, -25, -15);
-    ctx.lineWidth = 6;
-    ctx.stroke();
-    ctx.strokeStyle = '#FF94A4';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-  } else if (species === 'beaver') {
-    ctx.rotate(0.7);
-    ctx.fillStyle = '#96545C';
-    ctx.beginPath();
-    ctx.ellipse(-12, 0, 16, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.clip();
-    ctx.lineWidth = 1;
-    for (let x = -36; x < 12; x += 6) {
-      ctx.beginPath();
-      ctx.moveTo(x - 9, -9);
-      ctx.lineTo(x + 9, 9);
-      ctx.moveTo(x + 9, -9);
-      ctx.lineTo(x - 9, 9);
-      ctx.stroke();
-    }
-  } else if (species === 'fox' || species === 'skunk' || species === 'dog') {
-    if (species === 'skunk') ctx.scale(1.08, 1.32);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(2, 4);
-    ctx.bezierCurveTo(-22, 10, -33, -4, -20, -26);
-    ctx.bezierCurveTo(-14, -12, -2, -19, 2, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.clip();
-    ctx.fillStyle = '#FFF1D4';
-    ctx.beginPath();
-    ctx.moveTo(-29, -31);
-    ctx.lineTo(-8, -20);
-    ctx.lineTo(-16, -12);
-    ctx.lineTo(-18, -16);
-    if (species === 'skunk') ctx.quadraticCurveTo(-26, 2, 1, 1);
-    ctx.lineTo(-30, -8);
-    ctx.fill();
-  } else if (species === 'raccoon') {
+  if (species === 'raccoon') {
     // Cola grande esponjosa con anillos oscuros estilo mapache del concept art
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -1082,7 +1019,7 @@ function drawFacialExpression(
     ctx.strokeRect(-2.4 + lookX * 0.3, 4.8, 2.3, 3.2);
     ctx.fillRect(0.1 + lookX * 0.3, 4.8, 2.3, 3.2);
     ctx.strokeRect(0.1 + lookX * 0.3, 4.8, 2.3, 3.2);
-  } else if (species === 'raccoon' || species === 'cat' || species === 'fox' || species === 'skunk') {
+  } else if (species === 'raccoon' || species === 'cat') {
     // Colmillito blanco travieso
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
@@ -1229,7 +1166,7 @@ function drawSpeciesEars(
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3.2;
 
-  if (species === 'raccoon' || species === 'cat' || species === 'fox' || species === 'skunk') {
+  if (species === 'raccoon' || species === 'cat') {
     [-1, 1].forEach((dir) => {
       ctx.save();
       ctx.fillStyle = species === 'raccoon' ? '#3B3748' : color;
@@ -1267,26 +1204,6 @@ function drawSpeciesEars(
       ctx.fill();
       ctx.restore();
     });
-  } else if (species === 'dog' || species === 'mouse' || species === 'beaver') {
-    for (const dir of [-1, 1]) {
-      ctx.save();
-      ctx.translate(dir * 15, -12);
-      ctx.rotate(dir * (-0.45 + wiggle));
-      const floppy = species === 'dog';
-      const ear = species === 'mouse' ? 10 : 6;
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.ellipse(0, floppy ? 7 : 0, ear, floppy ? 14 : ear, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      if (!floppy) {
-        ctx.fillStyle = '#FF9BA9';
-        ctx.beginPath();
-        ctx.arc(0, 0, ear * 0.62, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
   } else if (species === 'bear') {
     [-1, 1].forEach((dir) => {
       ctx.save();
@@ -1659,61 +1576,4 @@ export function updateAndDrawEffects(
     ctx.fillText(c.text, 0, 1);
     ctx.restore();
   }
-}
-
-// Los rasgos son cosméticos: la silueta nunca modifica el radio de colisión.
-function drawSignature(ctx: CanvasRenderingContext2D, species: PlushieSpecies, t: number) {
-  ctx.save();
-  ctx.lineWidth = 1.8;
-  ctx.strokeStyle = INK;
-  ctx.lineCap = 'round';
-  const oval = (x: number, y: number, w: number, h: number, fill: string) => {
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  for (const d of [-1, 1]) {
-    if (species === 'fox') {
-      ctx.save();
-      ctx.translate(d * 6, -2);
-      const pulse = 1 + Math.sin(t * 5) * 0.07;
-      ctx.scale(pulse, pulse);
-      ctx.fillStyle = '#FF438C';
-      ctx.beginPath();
-      ctx.moveTo(0, 4);
-      ctx.bezierCurveTo(-10, -3, -3, -7, 0, -3);
-      ctx.bezierCurveTo(3, -7, 10, -3, 0, 4);
-      ctx.fill();
-      ctx.restore();
-    }
-    if (species === 'skunk' || species === 'fox') oval(d * 11, 5, 3, 1.6, '#FF8D96');
-    if (species === 'bear' || species === 'bunny' || species === 'mouse' || species === 'raccoon') {
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(d * 2, species === 'raccoon' && d === 1 ? -7 : -4);
-      ctx.lineTo(d * 12, -9);
-      ctx.stroke();
-    }
-    if (species === 'frog') {
-      oval(d * 6, -7, 5, 2.8, '#ABC837');
-      oval(d * 13, 2, 1.6, 2, '#769A28');
-    }
-  }
-  if (species === 'dog') {
-    oval(4, 10, 3, 4 + Math.sin(t * 8), '#FF7793');
-    ctx.stroke();
-  }
-  if (species === 'beaver' || species === 'mouse') {
-    ctx.fillStyle = '#FFFAE6';
-    ctx.fillRect(-4, 5, 8, 6);
-    ctx.strokeRect(-4, 5, 8, 6);
-    ctx.fillStyle = INK;
-    ctx.fillRect(-0.6, 5, 1.2, 6);
-  }
-  if (species === 'cat' || species === 'beaver') {
-    oval(-14, 1 + Math.sin(t * 5) * 2, 2, 3, '#7CE4FF');
-    ctx.stroke();
-  }
-  ctx.restore();
 }
