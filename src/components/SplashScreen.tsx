@@ -1,53 +1,68 @@
-import React, { useState } from 'react';
-import { Sparkles, Volume2, VolumeX, Zap } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Sparkles, Zap } from 'lucide-react';
 import { soundFx } from '../game/soundEffects';
-import { FullscreenButton } from './FullscreenButton';
 
 interface SplashScreenProps {
   onFinish: () => void;
 }
 
+/**
+ * Intro cinemática automática estilo video de apertura (sin botones ni interacción):
+ * - 0.0s - 0.4s: Aparición del emblema eléctrico
+ * - 0.4s - 2.3s: Impacto del logo VOLASHOS STUDIOS + onda expansiva + jingle
+ * - 2.3s - 2.9s: Fundido de salida automático hacia el Menú Principal
+ */
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
-  const [entering, setEntering] = useState(false);
+  const [phase, setPhase] = useState<'in' | 'impact' | 'out'>('in');
 
-  const handleEnterWithAudio = () => {
-    if (entering) return;
-    setEntering(true);
-    soundFx.unlock();
-    soundFx.setMuted(false);
-    soundFx.playStudioJingle();
-    setTimeout(() => {
+  useEffect(() => {
+    const t1 = setTimeout(() => {
+      setPhase('impact');
+      soundFx.unlock();
+      soundFx.playStudioJingle();
+    }, 280);
+
+    const t2 = setTimeout(() => {
+      setPhase('out');
+    }, 2350);
+
+    const t3 = setTimeout(() => {
       onFinish();
-    }, 1050);
-  };
+    }, 2950);
 
-  const handleEnterMuted = () => {
-    soundFx.setMuted(true);
-    onFinish();
-  };
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [onFinish]);
 
   return (
-    <div className="min-h-screen relative overflow-hidden bg-[#180A24] flex flex-col items-center justify-center p-6 text-white select-none">
-      {/* Resplandor dimensional de fondo */}
+    <div
+      className={`fixed inset-0 z-50 bg-[#12071C] flex flex-col items-center justify-center p-6 text-white select-none pointer-events-none transition-opacity duration-500 ${
+        phase === 'out' ? 'opacity-0' : 'opacity-100'
+      }`}
+    >
+      {/* Onda de choque cósmica */}
       <div
-        className={`absolute w-[460px] h-[460px] rounded-full blur-3xl transition-all duration-700 pointer-events-none ${
-          entering
-            ? 'bg-[#C5F846]/35 scale-150'
-            : 'bg-[#A84CF5]/30 scale-100 animate-pulse'
+        className={`absolute w-[420px] h-[420px] rounded-full blur-3xl transition-all duration-1000 ${
+          phase === 'in'
+            ? 'bg-[#A84CF5]/10 scale-50'
+            : phase === 'impact'
+            ? 'bg-[#C5F846]/30 scale-125'
+            : 'bg-[#A84CF5]/0 scale-150'
         }`}
       />
 
-      <div className="absolute top-4 right-4 z-20">
-        <FullscreenButton />
-      </div>
-
-      {/* Emblema Central de Volashos Studios */}
       <div
         className={`relative z-10 flex flex-col items-center text-center transition-all duration-700 ${
-          entering ? 'scale-110 opacity-0' : 'scale-100 opacity-100'
+          phase === 'in'
+            ? 'scale-75 opacity-0'
+            : phase === 'impact'
+            ? 'scale-100 opacity-100'
+            : 'scale-110 opacity-0'
         }`}
       >
-        {/* Escudo / Medallón Cartoon de Volashos Studios */}
         <div className="relative mb-5">
           <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl bg-gradient-to-br from-[#FFCF48] via-[#FF85A1] to-[#A84CF5] border-4 border-ink shadow-portal flex items-center justify-center rotate-3">
             <Zap className="w-16 h-16 text-ink fill-[#C5F846] stroke-[2.5]" />
@@ -58,8 +73,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
           </span>
         </div>
 
-        <div className="text-xs sm:text-sm font-extrabold uppercase tracking-[0.35em] text-[#E9D5FF]/80 mb-1">
-          Una creación original de
+        <div className="text-xs sm:text-sm font-extrabold uppercase tracking-[0.38em] text-[#E9D5FF]/80 mb-1">
+          Una producción original de
         </div>
 
         <h1
@@ -75,30 +90,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
           STUDIOS
         </div>
 
-        <p className="mt-4 text-xs sm:text-sm font-bold text-[#E9D5FF]/85 max-w-md">
-          Presenta: <b className="text-[#FFCF48]">MOXTER PARTY</b> — Caos multijugador, humor negro cartoon y dimensiones de bolsillo.
-        </p>
-
-        {/* Botón principal que desbloquea la música y dispara el jingle del estudio */}
-        <div className="mt-8 flex flex-col items-center gap-3">
-          <button
-            type="button"
-            onClick={handleEnterWithAudio}
-            disabled={entering}
-            className="ticket-btn px-8 py-4 text-xl sm:text-2xl flex items-center gap-3 animate-bounce"
-          >
-            <Volume2 className="w-6 h-6 text-[#3B1D0A]" />
-            {entering ? '¡VOLASHOS! ✨' : 'ENTRAR CON MÚSICA'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleEnterMuted}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E9D5FF]/65 hover:text-white transition"
-          >
-            <VolumeX className="w-3.5 h-3.5" />
-            Entrar en silencio
-          </button>
+        <div className="mt-6 w-48 h-1.5 rounded-full bg-white/15 overflow-hidden">
+          <div
+            className={`h-full bg-[#C5F846] transition-all duration-[2100ms] ease-out ${
+              phase === 'in' ? 'w-0' : 'w-full'
+            }`}
+          />
         </div>
       </div>
     </div>

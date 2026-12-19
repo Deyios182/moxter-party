@@ -398,6 +398,19 @@ export const App: React.FC = () => {
     await returnRoomToLobby(roomCode, room);
   };
 
+  // Desbloquear Web Audio automáticamente en el primer toque/tecla si el navegador bloqueó el autoplay
+  useEffect(() => {
+    const unlockOnce = () => {
+      soundFx.unlock();
+    };
+    window.addEventListener('pointerdown', unlockOnce, { once: true });
+    window.addEventListener('keydown', unlockOnce, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
+
   // Cambiar pista musical automáticamente según la pantalla o minijuego
   useEffect(() => {
     if (showSplash) {
