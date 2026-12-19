@@ -69,14 +69,7 @@ export function getServerNow(): number {
 
 const activeDisconnectRefs = new Map<string, OnDisconnect>();
 
-const BOT_NAMES = [
-  'Cuddles Jr.',
-  'Fluffy Pum',
-  'Peón de Moxter',
-  'Mermeladín',
-  'Pelusita',
-  'Chispita',
-];
+
 
 export async function ensureAuthSession(): Promise<AuthSession> {
   if (!isFirebaseConfigured || !auth) {
@@ -389,16 +382,17 @@ export async function addBotToRoom(code: string, room: RoomData): Promise<void> 
   const palettePick =
     PLUSHIE_PALETTE.find((c) => !usedColors.has(c.hex)) ??
     PLUSHIE_PALETTE[count % PLUSHIE_PALETTE.length];
-  const speciesPick =
-    PLUSHIE_SPECIES_LIST[count % PLUSHIE_SPECIES_LIST.length].id;
-  const botName = BOT_NAMES[count % BOT_NAMES.length];
+  const cast = PLUSHIE_SPECIES_LIST.filter(sp => sp.id !== 'axolotl');
+  const available = cast.filter(sp => !Object.values(players).some(p => p.species === sp.id));
+  const pool = available.length ? available : cast;
+  const star = pool[Math.floor(Math.random() * pool.length)];
 
   const botState: PlayerState = {
     ...createInitialPlayerState(
       {
-        name: `${botName}`,
-        color: palettePick.hex,
-        species: speciesPick,
+        name: star.label,
+        color: usedColors.has(star.coat) ? palettePick.hex : star.coat,
+        species: star.id,
         outfit: OUTFIT_CATALOG[count % OUTFIT_CATALOG.length].id,
         accessory: ACCESSORY_CATALOG[count % ACCESSORY_CATALOG.length].id,
         emote: EMOTE_CATALOG[count % EMOTE_CATALOG.length].id,
