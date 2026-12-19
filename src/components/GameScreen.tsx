@@ -19,6 +19,7 @@ import { HotPotatoCanvas } from '../game/HotPotatoCanvas';
 import { MOXTER_VICTORY_QUOTES } from '../game/moxterLore';
 import { soundFx } from '../game/soundEffects';
 import { FullscreenButton } from './FullscreenButton';
+import { VolumeControlPanel } from './VolumeControlPanel';
 import { PlushieAvatar } from './PlushieAvatar';
 
 interface GameScreenProps {
@@ -42,6 +43,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 }) => {
   const [muted, setMuted] = useState(soundFx.muted);
   const [musicMuted, setMusicMuted] = useState(soundFx.musicMuted);
+  const [showMixer, setShowMixer] = useState(false);
   const [touchJoystick, setTouchJoystick] = useState(() =>
     typeof window !== 'undefined'
       ? 'ontouchstart' in window || navigator.maxTouchPoints > 0
@@ -191,6 +193,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           >
             <Gamepad2 className="w-4 h-4" />
           </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowMixer((v) => !v)}
+              title="Ajustar volumen de música y efectos"
+              className="cartoon-btn px-2.5 py-2 bg-[#FFCF48] text-ink text-xs flex items-center gap-1"
+            >
+              🎚️
+            </button>
+            {showMixer && (
+              <div className="absolute right-0 top-12 z-50">
+                <VolumeControlPanel compact />
+              </div>
+            )}
+          </div>
 
           <button
             type="button"

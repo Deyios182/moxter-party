@@ -10,18 +10,54 @@ class CartoonSoundEngine {
   private ctx: AudioContext | null = null;
   public muted = false;
   public musicMuted = false;
+  public musicVolume = 0.42;
+  public sfxVolume = 0.85;
 
   private currentTrack: MusicTrack = 'none';
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private stepIndex = 0;
   private menuAudio: HTMLAudioElement | null = null;
 
+  constructor() {
+    if (typeof window !== 'undefined') {
+      try {
+        const mv = localStorage.getItem('moxter_music_vol');
+        const sv = localStorage.getItem('moxter_sfx_vol');
+        if (mv !== null) this.musicVolume = Math.min(1, Math.max(0, Number(mv)));
+        if (sv !== null) this.sfxVolume = Math.min(1, Math.max(0, Number(sv)));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public setMusicVolume(v: number): void {
+    this.musicVolume = Math.min(1, Math.max(0, v));
+    if (this.menuAudio) {
+      this.menuAudio.volume = this.musicVolume;
+    }
+    try {
+      localStorage.setItem('moxter_music_vol', String(this.musicVolume));
+    } catch {
+      // ignore
+    }
+  }
+
+  public setSfxVolume(v: number): void {
+    this.sfxVolume = Math.min(1, Math.max(0, v));
+    try {
+      localStorage.setItem('moxter_sfx_vol', String(this.sfxVolume));
+    } catch {
+      // ignore
+    }
+  }
+
   private getMenuAudio(): HTMLAudioElement | null {
     if (typeof window === 'undefined') return null;
     if (!this.menuAudio) {
       this.menuAudio = new Audio('/menu-theme.mp3');
       this.menuAudio.loop = true;
-      this.menuAudio.volume = 0.42;
+      this.menuAudio.volume = this.musicVolume;
     }
     return this.menuAudio;
   }
@@ -142,15 +178,19 @@ class CartoonSoundEngine {
     duration: number,
     type: OscillatorType,
     volume: number,
-    delay = 0
+    delay = 0,
+    isMusic = false
   ): void {
+    const scale = isMusic ? this.musicVolume * 1.4 : this.sfxVolume;
+    const finalVol = volume * scale;
+    if (finalVol <= 0.0005) return;
     const start = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, start);
     gain.gain.setValueAtTime(0.001, start);
-    gain.gain.linearRampToValueAtTime(volume, start + 0.015);
+    gain.gain.linearRampToValueAtTime(finalVol, start + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -172,8 +212,8 @@ class CartoonSoundEngine {
       ];
       const b = bass[step % bass.length];
       const l = lead[step % lead.length];
-      if (b > 0) this.playTone(ctx, b, 0.17, 'triangle', 0.045);
-      if (l > 0) this.playTone(ctx, l, 0.15, 'sine', 0.038);
+      if (b > 0) this.playTone(ctx, b, 0.17, 'triangle', 0.045, 0, true);
+      if (l > 0) this.playTone(ctx, l, 0.15, 'sine', 0.038, 0, true);
     } else if (track === 'lobby') {
       // Loop chill saltarín para Sala de Fiesta y Mi Guarida
       const bass = [164.81, 0, 220.0, 0, 196.0, 0, 246.94, 0];
@@ -183,8 +223,8 @@ class CartoonSoundEngine {
       ];
       const b = bass[step % bass.length];
       const l = lead[step % lead.length];
-      if (b > 0) this.playTone(ctx, b, 0.16, 'triangle', 0.04);
-      if (l > 0) this.playTone(ctx, l, 0.14, 'triangle', 0.03);
+      if (b > 0) this.playTone(ctx, b, 0.16, 'triangle', 0.04, 0, true);
+      if (l > 0) this.playTone(ctx, l, 0.14, 'triangle', 0.03, 0, true);
     } else if (track === 'action') {
       // Ritmo rápido energético para los minijuegos
       const bass = [146.83, 293.66, 174.61, 293.66, 196.0, 293.66, 174.61, 220.0];
@@ -194,14 +234,14 @@ class CartoonSoundEngine {
       ];
       const b = bass[step % bass.length];
       const l = lead[step % lead.length];
-      if (b > 0) this.playTone(ctx, b, 0.11, 'triangle', 0.05);
-      if (l > 0) this.playTone(ctx, l, 0.12, 'square', 0.018);
+      if (b > 0) this.playTone(ctx, b, 0.11, 'triangle', 0.05, 0, true);
+      if (l > 0) this.playTone(ctx, l, 0.12, 'square', 0.018, 0, true);
     } else if (track === 'suspense') {
       // Pulso tenso grave para ¡Apaguen las Luces!
       const pulse = [98.0, 0, 0, 103.83, 98.0, 0, 116.54, 0];
       const p = pulse[step % pulse.length];
-      if (p > 0) this.playTone(ctx, p, 0.24, 'sine', 0.065);
-      if (step % 8 === 4) this.playTone(ctx, 740, 0.08, 'sine', 0.016);
+      if (p > 0) this.playTone(ctx, p, 0.24, 'sine', 0.065, 0, true);
+      if (step % 8 === 4) this.playTone(ctx, 740, 0.08, 'sine', 0.016, 0, true);
     }
   }
 
@@ -242,7 +282,7 @@ class CartoonSoundEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(640, now);
     osc.frequency.exponentialRampToValueAtTime(920, now + 0.05);
-    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.setValueAtTime(0.09 * this.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -269,7 +309,7 @@ class CartoonSoundEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(220, now);
     osc.frequency.exponentialRampToValueAtTime(580, now + 0.14);
-    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.setValueAtTime(0.16 * this.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -300,7 +340,7 @@ class CartoonSoundEngine {
     filter.Q.value = 3.2;
 
     gain.gain.setValueAtTime(0.01, now);
-    gain.gain.linearRampToValueAtTime(0.22, now + 0.05);
+    gain.gain.linearRampToValueAtTime(0.22 * this.sfxVolume, now + 0.05);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
 
     osc.connect(filter);
@@ -330,7 +370,7 @@ class CartoonSoundEngine {
     filter.frequency.setValueAtTime(2400, now);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.setValueAtTime(0.16 * this.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
     noise.connect(filter);
@@ -350,7 +390,7 @@ class CartoonSoundEngine {
     osc.frequency.setValueAtTime(320, now);
     osc.frequency.exponentialRampToValueAtTime(780, now + 0.08);
     osc.frequency.exponentialRampToValueAtTime(440, now + 0.18);
-    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.setValueAtTime(0.22 * this.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -371,7 +411,7 @@ class CartoonSoundEngine {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(f, t);
       osc.frequency.exponentialRampToValueAtTime(f * 1.25, t + 0.14);
-      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.setValueAtTime(0.14 * this.sfxVolume, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -389,7 +429,7 @@ class CartoonSoundEngine {
     const gain = ctx.createGain();
     osc.type = 'square';
     osc.frequency.setValueAtTime(urgent ? 980 : 700, now);
-    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.setValueAtTime(0.08 * this.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -408,7 +448,7 @@ class CartoonSoundEngine {
     sub.type = 'sawtooth';
     sub.frequency.setValueAtTime(150, now);
     sub.frequency.exponentialRampToValueAtTime(32, now + 0.42);
-    subGain.gain.setValueAtTime(0.32, now);
+    subGain.gain.setValueAtTime(0.32 * this.sfxVolume, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
     sub.connect(subGain);
     subGain.connect(ctx.destination);
@@ -428,7 +468,7 @@ class CartoonSoundEngine {
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(900, now);
     const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(0.25, now);
+    noiseGain.gain.setValueAtTime(0.25 * this.sfxVolume, now);
     noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.34);
     noise.connect(filter);
     filter.connect(noiseGain);
@@ -447,7 +487,7 @@ class CartoonSoundEngine {
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.18, start);
+      gain.gain.setValueAtTime(0.18 * this.sfxVolume, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
       osc.connect(gain);
       gain.connect(ctx.destination);
