@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #241134;
+    background-image:
+      radial-gradient(circle at 75% 45%, rgba(168, 76, 245, 0.32) 0%, transparent 45%),
+      radial-gradient(circle at 20% 20%, rgba(197, 248, 70, 0.14) 0%, transparent 35%),
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.025) 0px,
+        rgba(255, 255, 255, 0.025) 38px,
+        rgba(0, 0, 0, 0.14) 38px,
+        rgba(0, 0, 0, 0.14) 41px
+      );
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: "Luckiest Guy", "Fredoka", cursive;
+  }
+
+  .shadow-portal {
+    box-shadow: 0 0 36px rgba(181, 89, 247, 0.55), 0 8px 0 0 #1E1B24;
+  }
+}
+
+@layer components {
+  .cartoon-card {
+    @apply bg-[#FFF7EC] border-4 border-[#1E1B24] rounded-3xl shadow-cartoon text-[#1E1B24];
+  }
+
+  .cartoon-btn {
+    @apply border-[3px] border-[#1E1B24] rounded-2xl font-bold shadow-cartoon-sm transition-all duration-100 active:translate-y-[3px] active:shadow-none disabled:opacity-50 disabled:cursor-not-allowed disabled:active:translate-y-0 disabled:active:shadow-cartoon-sm;
+  }
+
+  /* Tablón clavado estilo menú de Moxter Party */
+  .plank-btn {
+    @apply relative border-[3.5px] border-[#1E1B24] rounded-xl font-extrabold uppercase tracking-wider shadow-cartoon-sm transition-all duration-100 hover:-translate-y-0.5 active:translate-y-[3px] active:shadow-none;
+  }
+
+  /* Boleto dorado rasgado "★ JUGAR ★" */
+  .ticket-btn {
+    @apply relative bg-[#FFCF48] hover:bg-[#ffd866] text-[#3B1D0A] border-4 border-[#1E1B24] rounded-2xl tracking-wider shadow-cartoon transition-all duration-100 hover:-translate-y-0.5 active:translate-y-[4px] active:shadow-none;
+    font-family: "Luckiest Guy", "Fredoka", cursive;
+  }
+
+  .cartoon-input {
+    @apply bg-[#FFFDF9] border-[3px] border-[#1E1B24] rounded-2xl px-4 py-3 font-bold text-[#1E1B24] placeholder:text-[#1E1B24]/40 focus:outline-none focus:ring-4 focus:ring-[#C5F846]/70;
+  }
+}
