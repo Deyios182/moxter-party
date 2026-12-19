@@ -14,6 +14,17 @@ class CartoonSoundEngine {
   private currentTrack: MusicTrack = 'none';
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private stepIndex = 0;
+  private menuAudio: HTMLAudioElement | null = null;
+
+  private getMenuAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.menuAudio) {
+      this.menuAudio = new Audio('/menu-theme.mp3');
+      this.menuAudio.loop = true;
+      this.menuAudio.volume = 0.42;
+    }
+    return this.menuAudio;
+  }
 
   public getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -34,6 +45,16 @@ class CartoonSoundEngine {
 
   public unlock(): void {
     this.getContext();
+    if (
+      !this.muted &&
+      !this.musicMuted &&
+      (this.currentTrack === 'menu' || this.currentTrack === 'lobby')
+    ) {
+      const audio = this.getMenuAudio();
+      if (audio && audio.paused) {
+        void audio.play().catch(() => undefined);
+      }
+    }
   }
 
   public setMuted(mute: boolean): void {
@@ -55,10 +76,16 @@ class CartoonSoundEngine {
   }
 
   public setMusicTrack(track: MusicTrack): void {
-    if (this.currentTrack === track && this.musicTimer) return;
+    const usesMp3 = track === 'menu' || track === 'lobby';
+    const wasMp3 = this.currentTrack === 'menu' || this.currentTrack === 'lobby';
+    if (this.currentTrack === track && (this.musicTimer || (usesMp3 && this.menuAudio && !this.menuAudio.paused))) {
+      return;
+    }
     this.currentTrack = track;
     this.stepIndex = 0;
-    this.stopMusicLoop();
+    if (!usesMp3 || wasMp3 !== usesMp3) {
+      this.stopMusicLoop();
+    }
     if (track !== 'none' && !this.muted && !this.musicMuted) {
       this.startMusicLoop();
     }
@@ -69,10 +96,31 @@ class CartoonSoundEngine {
       clearInterval(this.musicTimer);
       this.musicTimer = null;
     }
+    if (this.menuAudio && !this.menuAudio.paused) {
+      this.menuAudio.pause();
+    }
   }
 
   private startMusicLoop(): void {
-    this.stopMusicLoop();
+    if (this.currentTrack === 'menu' || this.currentTrack === 'lobby') {
+      if (this.musicTimer) {
+        clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
+      const audio = this.getMenuAudio();
+      if (audio && !this.muted && !this.musicMuted) {
+        void audio.play().catch(() => undefined);
+      }
+      return;
+    }
+
+    if (this.menuAudio && !this.menuAudio.paused) {
+      this.menuAudio.pause();
+    }
+    if (this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
     const intervalMs =
       this.currentTrack === 'action'
         ? 165

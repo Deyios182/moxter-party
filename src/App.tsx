@@ -414,7 +414,7 @@ export const App: React.FC = () => {
   // Cambiar pista musical automáticamente según la pantalla o minijuego
   useEffect(() => {
     if (showSplash) {
-      soundFx.setMusicTrack('none');
+      soundFx.setMusicTrack('menu');
       return;
     }
     if (room && roomCode) {
