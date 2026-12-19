@@ -40,14 +40,20 @@ export const PlushieAvatar: React.FC<PlushieAvatarProps> = ({
 
   useEffect(() => {
     let rafId = 0;
+    let lastFrame = -Infinity;
 
     const renderFrame = (now: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
-        canvas.width = size * dpr;
-        canvas.height = size * dpr;
+      if (animate && now - lastFrame < 1000 / 30 - 1) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+      lastFrame = now;
+      const dpr = Math.round(size * Math.min(window.devicePixelRatio || 1, 2)) / size;
+      if (canvas.width !== Math.round(size * dpr) || canvas.height !== Math.round(size * dpr)) {
+        canvas.width = Math.round(size * dpr);
+        canvas.height = Math.round(size * dpr);
       }
 
       const ctx = canvas.getContext('2d');

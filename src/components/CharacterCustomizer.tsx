@@ -111,7 +111,12 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
   onChange,
   onSaveAndBack,
 }) => {
-  const [category, setCategory] = useState<CustomizerCategory>('outfit');
+  const [category, setCategory] = useState<CustomizerCategory>('species');
+  const star = PLUSHIE_SPECIES_LIST.find(sp => sp.id === customization.species) ?? PLUSHIE_SPECIES_LIST[0];
+  const pick = (sp: typeof star) => onChange({
+    ...customization, species: sp.id,
+    color: sp.id === star.id ? customization.color : sp.coat,
+  });
   const [flipPreview, setFlipPreview] = useState(false);
 
   useEffect(() => {
@@ -129,7 +134,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
       PLUSHIE_SPECIES_LIST[
         (idx + dir + PLUSHIE_SPECIES_LIST.length) % PLUSHIE_SPECIES_LIST.length
       ];
-    onChange({ ...customization, species: next.id });
+    pick(next);
   };
 
   return (
@@ -234,6 +239,10 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                 />
               </div>
               <CircusPodium size="lg" highlighted />
+                <div aria-live="polite" className="max-w-[248px] text-center rounded-2xl border-[3px] border-ink bg-[#FFF1CF] px-3 py-2 shadow-cartoon-sm text-ink">
+                  <strong className="block text-lg font-black">{star.label}</strong>
+                  <span className="block text-sm font-bold leading-tight">{star.bio}</span>
+                </div>
             </div>
 
             <button
@@ -255,7 +264,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
           <div className="bg-[#F7E5CA] border-4 border-ink rounded-3xl p-4 sm:p-5 shadow-cartoon">
             <div className="text-xs font-extrabold uppercase tracking-wider text-[#5A2D18] mb-3 flex items-center justify-between">
               <span>
-                {category === 'species' && 'Elige tu Especie Animal'}
+                {category === 'species' && 'Elenco de Moxter'}
                 {category === 'fur' && 'Tinte de Pelaje Pastel'}
                 {category === 'outfit' && 'Vestimenta Marginal'}
                 {category === 'accessory' && 'Sombreros y Chatarra'}
@@ -268,24 +277,26 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
             {/* Cuadrícula 3x2 dinámica según categoría */}
             {category === 'species' && (
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[45vh] overflow-y-auto p-1">
                 {PLUSHIE_SPECIES_LIST.map((sp) => {
                   const selected = customization.species === sp.id;
                   return (
                     <button
                       key={sp.id}
+                      aria-pressed={selected}
+                      title={sp.bio}
                       type="button"
                       onClick={() => {
                         soundFx.playBoing();
-                        onChange({ ...customization, species: sp.id });
+                        pick(sp);
                       }}
-                      className={`p-3 rounded-2xl border-[3px] border-ink flex flex-col items-center gap-1 transition ${
+                      className={`min-w-0 p-1 rounded-2xl border-[3px] border-ink flex flex-col items-center gap-1 transition ${
                         selected
                           ? 'bg-[#FFF5B8] ring-4 ring-[#FFCF48] -translate-y-0.5 shadow-cartoon-sm'
                           : 'bg-[#EAD2B3] hover:bg-[#F3DFC4]'
                       }`}
                     >
-                      <span className="text-3xl">{sp.emoji}</span>
+                      <PlushieAvatar species={sp.id} color={sp.coat} size={62} animate={false} outfit="none" accessory="none" />
                       <span className="text-xs font-extrabold text-ink">
                         {sp.label}
                       </span>
