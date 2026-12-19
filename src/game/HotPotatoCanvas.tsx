@@ -72,6 +72,7 @@ import {
   type BulletTrajectory,
 } from './minigameArenas';
 import { soundFx } from './soundEffects';
+import { musicManager } from './musicManager';
 
 interface HotPotatoCanvasProps {
   roomCode: string;
@@ -249,19 +250,68 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
   }, [room.minigame, room.minigameState?.smashStocks, currentUid]);
 
   useEffect(() => {
-    if (
-      room.minigame === 'lights_out' &&
-      room.minigameState?.lightsPhase === 'darkness'
-    ) {
+    return () => {
+      musicManager.setSpeed(1.0);
+      musicManager.setDucking(1.0);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (room.status !== 'playing' || room.minigame !== 'lights_out') {
+      musicManager.setDucking(1.0);
+      return;
+    }
+
+    const phase = room.minigameState?.lightsPhase ?? 'recon';
+    if (phase === 'darkness') {
       localShotSentRef.current = 0;
       botShotSentRef.current.clear();
       seenRevealIdxRef.current = -1;
+      soundFx.playLightsOut();
+      musicManager.setDucking(0.08);
+
+      const hbTimer = window.setInterval(() => {
+        soundFx.playTensionHeartbeat();
+      }, 2200);
+      return () => {
+        window.clearInterval(hbTimer);
+      };
     }
+
+    musicManager.setDucking(1.0);
   }, [
+    room.status,
     room.minigame,
     room.minigameState?.lightsPhase,
     room.minigameState?.lightsRoundNum,
   ]);
+
+  useEffect(() => {
+    if (room.status !== 'playing' || room.minigame !== 'hot_potato') {
+      musicManager.setSpeed(1.0);
+      return;
+    }
+
+    const updateSpeed = () => {
+      const r = roomRef.current;
+      const aliveCount = Object.values(r.players ?? {}).filter(
+        (p) => p.alive
+      ).length;
+      const totalCount = Object.keys(r.players ?? {}).length;
+      const remSec =
+        r.roundEndsAt > 0 ? (r.roundEndsAt - getServerNow()) / 1000 : 99;
+      const urgent =
+        (remSec > 0 && remSec <= 10) || (totalCount > 2 && aliveCount <= 2);
+      musicManager.setSpeed(urgent ? 1.2 : 1.0);
+    };
+
+    updateSpeed();
+    const timer = window.setInterval(updateSpeed, 400);
+    return () => {
+      window.clearInterval(timer);
+      musicManager.setSpeed(1.0);
+    };
+  }, [room.status, room.minigame]);
 
   useEffect(() => {
     if (
@@ -277,8 +327,9 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
     const targetUid = order[idx];
     if (!targetUid) return;
     const wasHit = Boolean(room.minigameState.lightsHits?.[targetUid]);
+    soundFx.playSpotlightClunk();
     if (wasHit) {
-      soundFx.playComicExplosion();
+      soundFx.playCartoonExplosion();
       screenShakeRef.current = 12;
     } else {
       soundFx.playMoxterSpell();
@@ -399,7 +450,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
     if (!tr || tr.at === seenTransferAtRef.current) return;
     seenTransferAtRef.current = tr.at;
 
-    soundFx.playCatMeow(true);
+    soundFx.playKamikazeMeow();
     calloutsRef.current.push({
       x: tr.x,
       y: tr.y - 36,
@@ -445,8 +496,17 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
     if (!ex || ex.at === seenExplosionAtRef.current) return;
     seenExplosionAtRef.current = ex.at;
 
-    soundFx.playComicExplosion();
+    soundFx.playCartoonExplosion();
     screenShakeRef.current = 15;
+
+    const myRender = renderPlayersRef.current.get(currentUid);
+    const myPlayer = roomRef.current.players?.[currentUid];
+    if (myPlayer?.alive && myRender && ex.uid !== currentUid) {
+      const dist = Math.hypot(myRender.x - ex.x, myRender.y - ex.y);
+      if (dist <= 190) {
+        soundFx.playNearMissWhoosh();
+      }
+    }
 
     jamSplatsRef.current.push(
       createFloorJamSplat(ex.x, ex.y, ex.name, ex.color)
@@ -477,7 +537,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
       const rp = renderPlayersRef.current.get(currentUid);
       if (me?.alive && me.isBomb && rp && !transferInFlightRef.current) {
         transferInFlightRef.current = true;
-        soundFx.playCatMeow(true);
+        soundFx.playKamikazeMeow();
         const angle = blindAimAngleRef.current;
         catRenderRef.current = {
           x: rp.x,
@@ -528,7 +588,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
     if (r.minigameState?.lightsShots?.[currentUid]) return;
 
     localShotSentRef.current = roundNum;
-    soundFx.playTick(true);
+    soundFx.playGunshotDark();
     void submitLightsOutShot(
       roomCode,
       currentUid,
@@ -1939,11 +1999,16 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
       if (isPlaying && currentRoom.roundEndsAt > 0) {
         const remSec = (currentRoom.roundEndsAt - nowEpoch) / 1000;
         const ceilSec = Math.ceil(remSec);
-        if (remSec > 0 && remSec <= 4 && ceilSec !== lastTickSecondRef.current) {
+        if (remSec > 0 && remSec <= 8 && ceilSec !== lastTickSecondRef.current) {
           lastTickSecondRef.current = ceilSec;
-          soundFx.playTick(remSec <= 2);
           if (minigame === 'hot_potato') {
-            soundFx.playCatHiss();
+            const urgency = Math.max(0, Math.min(1, (8 - remSec) / 8));
+            soundFx.playFuseBeep(urgency);
+            if (remSec <= 4) {
+              soundFx.playCatHiss();
+            }
+          } else if (remSec <= 4) {
+            soundFx.playTick(remSec <= 2);
           }
         }
         if (
@@ -1952,7 +2017,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           nowEpoch - lastMeowAtRef.current > 2400
         ) {
           lastMeowAtRef.current = nowEpoch;
-          soundFx.playCatMeow(remSec <= 4);
+          soundFx.playKamikazeMeow();
         }
       }
 

@@ -18,6 +18,7 @@ import {
 import { HotPotatoCanvas } from '../game/HotPotatoCanvas';
 import { MOXTER_VICTORY_QUOTES } from '../game/moxterLore';
 import { soundFx } from '../game/soundEffects';
+import { musicManager } from '../game/musicManager';
 import { FullscreenButton } from './FullscreenButton';
 import { VolumeControlPanel } from './VolumeControlPanel';
 import { PlushieAvatar } from './PlushieAvatar';
@@ -41,8 +42,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onPlayAgain,
   onLeaveRoom,
 }) => {
-  const [muted, setMuted] = useState(soundFx.muted);
-  const [musicMuted, setMusicMuted] = useState(soundFx.musicMuted);
+  const [muted, setMuted] = useState(
+    () => musicManager.isMuted() || soundFx.muted
+  );
+  const [musicMuted, setMusicMuted] = useState(() => musicManager.isMuted());
   const [showMixer, setShowMixer] = useState(false);
   const [touchJoystick, setTouchJoystick] = useState(() =>
     typeof window !== 'undefined'
@@ -75,19 +78,31 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   }, [room.status, room.roundEndsAt]);
 
   useEffect(() => {
+    return () => {
+      musicManager.setSpeed(1.0);
+      musicManager.setDucking(1.0);
+    };
+  }, []);
+
+  useEffect(() => {
     if (room.status === 'round_end') {
+      musicManager.setSpeed(1.0);
+      musicManager.setDucking(1.0);
       soundFx.playVictoryFanfare();
     }
   }, [room.status]);
 
   const toggleMute = () => {
     const next = !muted;
+    musicManager.setMuted(next);
     soundFx.setMuted(next);
     setMuted(next);
+    setMusicMuted(next);
   };
 
   const toggleMusic = () => {
     const next = !musicMuted;
+    musicManager.setMuted(next);
     soundFx.setMusicMuted(next);
     setMusicMuted(next);
   };

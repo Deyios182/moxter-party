@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -18,6 +18,7 @@ import {
   type PlayerCustomization,
 } from '../types/game';
 import { soundFx } from '../game/soundEffects';
+import { musicManager } from '../game/musicManager';
 import { FullscreenButton } from './FullscreenButton';
 import { PlushieAvatar } from './PlushieAvatar';
 import {
@@ -112,6 +113,12 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 }) => {
   const [category, setCategory] = useState<CustomizerCategory>('outfit');
   const [flipPreview, setFlipPreview] = useState(false);
+
+  useEffect(() => {
+    musicManager.setSpeed(1.0);
+    musicManager.setDucking(1.0);
+    musicManager.play('/menu-theme.mp3');
+  }, []);
 
   const cycleSpecies = (dir: -1 | 1) => {
     soundFx.playBoing();

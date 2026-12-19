@@ -46,6 +46,7 @@ import { DimensionalHome } from './components/DimensionalHome';
 import { LobbyView } from './components/LobbyView';
 import { GameScreen } from './components/GameScreen';
 import { soundFx } from './game/soundEffects';
+import { musicManager } from './game/musicManager';
 
 const PROFILE_STORAGE_KEY = 'moxter_party_profile_v2';
 
@@ -398,10 +399,11 @@ export const App: React.FC = () => {
     await returnRoomToLobby(roomCode, room);
   };
 
-  // Desbloquear Web Audio automáticamente en el primer toque/tecla si el navegador bloqueó el autoplay
+  // Desbloquear Web Audio y HTMLAudio automáticamente en el primer toque/tecla si el navegador bloqueó el autoplay
   useEffect(() => {
     const unlockOnce = () => {
       soundFx.unlock();
+      musicManager.unlock();
     };
     window.addEventListener('pointerdown', unlockOnce, { once: true });
     window.addEventListener('keydown', unlockOnce, { once: true });
@@ -413,26 +415,38 @@ export const App: React.FC = () => {
 
   // Cambiar pista musical automáticamente según la pantalla o minijuego
   useEffect(() => {
-    if (showSplash) {
-      soundFx.setMusicTrack('menu');
+    if (showSplash || showCustomizer || showHome || !room || !roomCode) {
+      musicManager.setSpeed(1.0);
+      musicManager.setDucking(1.0);
+      musicManager.play('/menu-theme.mp3');
+      soundFx.setMusicTrack('none');
       return;
     }
-    if (room && roomCode) {
-      if (room.status === 'playing') {
-        soundFx.setMusicTrack(
-          room.minigame === 'lights_out' ? 'suspense' : 'action'
-        );
+
+    if (room.status === 'playing') {
+      if (room.minigame === 'lights_out') {
+        musicManager.setSpeed(1.0);
+        musicManager.play('/apaguen-las-luces.mp3');
+        soundFx.setMusicTrack('none');
+      } else if (room.minigame === 'hot_potato') {
+        musicManager.setDucking(1.0);
+        musicManager.play('/gato-kamikaze.mp3');
+        soundFx.setMusicTrack('none');
       } else {
-        soundFx.setMusicTrack('lobby');
+        musicManager.stop();
+        musicManager.setSpeed(1.0);
+        musicManager.setDucking(1.0);
+        soundFx.setMusicTrack('action');
       }
       return;
     }
-    if (showHome) {
-      soundFx.setMusicTrack('lobby');
-    } else {
-      soundFx.setMusicTrack('menu');
-    }
-  }, [showSplash, showHome, room?.status, room?.minigame, roomCode]);
+
+    // Lobby o pantalla de resultados: restaurar velocidad y ducking y volver al tema del menú
+    musicManager.setSpeed(1.0);
+    musicManager.setDucking(1.0);
+    musicManager.play('/menu-theme.mp3');
+    soundFx.setMusicTrack('none');
+  }, [showSplash, showCustomizer, showHome, room?.status, room?.minigame, roomCode]);
 
   if (showSplash) {
     return <SplashScreen onFinish={() => setShowSplash(false)} />;

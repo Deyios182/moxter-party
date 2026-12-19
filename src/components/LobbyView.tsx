@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bot,
   Check,
@@ -32,6 +32,7 @@ import {
   type WagerEntry,
 } from '../types/social';
 import { MOXTER_LOBBY_QUOTES } from '../game/moxterLore';
+import { musicManager } from '../game/musicManager';
 import { PlushieAvatar } from './PlushieAvatar';
 import {
   CircusPodium,
@@ -84,6 +85,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const [showModeModal, setShowModeModal] = useState(false);
   const [showMinigameModal, setShowMinigameModal] = useState(false);
   const [moderationNotice, setModerationNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    musicManager.setSpeed(1.0);
+    musicManager.setDucking(1.0);
+    musicManager.play('/menu-theme.mp3');
+  }, []);
 
   const activeMinigame =
     MINIGAME_CATALOG.find((g) => g.id === (room.minigame ?? 'hot_potato')) ??

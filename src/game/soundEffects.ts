@@ -17,14 +17,18 @@ class CartoonSoundEngine {
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private stepIndex = 0;
   private menuAudio: HTMLAudioElement | null = null;
+  private sfxCache: Map<string, HTMLAudioElement> = new Map();
+  private failedSfx: Set<string> = new Set();
 
   constructor() {
     if (typeof window !== 'undefined') {
       try {
         const mv = localStorage.getItem('moxter_music_vol');
         const sv = localStorage.getItem('moxter_sfx_vol');
+        const mm = localStorage.getItem('moxter_master_muted');
         if (mv !== null) this.musicVolume = Math.min(1, Math.max(0, Number(mv)));
         if (sv !== null) this.sfxVolume = Math.min(1, Math.max(0, Number(sv)));
+        if (mm === 'true') this.muted = true;
       } catch {
         // ignore
       }
@@ -494,6 +498,263 @@ class CartoonSoundEngine {
       osc.start(start);
       osc.stop(start + 0.3);
     });
+  }
+
+  /**
+   * Reproduce un archivo SFX en public/sfx/ usando caché + cloneNode() para permitir
+   * sonidos simultáneos sin cortarse. Si el archivo no existe o falla, ejecuta el
+   * fallback sintetizado con Web Audio API sin lanzar errores.
+   */
+  public playSfxFile(path: string, volume = 1, fallback?: () => void): void {
+    if (this.muted || typeof window === 'undefined') return;
+    if (this.failedSfx.has(path)) {
+      fallback?.();
+      return;
+    }
+
+    let baseAudio = this.sfxCache.get(path);
+    if (!baseAudio) {
+      baseAudio = new Audio(path);
+      baseAudio.preload = 'auto';
+      baseAudio.addEventListener('error', () => {
+        this.failedSfx.add(path);
+      });
+      this.sfxCache.set(path, baseAudio);
+    }
+
+    let fallbackTriggered = false;
+    const runFallback = () => {
+      if (fallbackTriggered) return;
+      fallbackTriggered = true;
+      this.failedSfx.add(path);
+      fallback?.();
+    };
+
+    try {
+      const clone = baseAudio.cloneNode(true) as HTMLAudioElement;
+      clone.volume = Math.max(0, Math.min(1, this.sfxVolume * volume));
+      clone.addEventListener('error', runFallback, { once: true });
+      const playPromise = clone.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(runFallback);
+      }
+    } catch {
+      runFallback();
+    }
+  }
+
+  // --- SFX específicos: ¡Apaguen las luces! ---
+
+  public playLightsOut(): void {
+    this.playSfxFile('/sfx/apagon.mp3', 1, () => {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      // Clic de interruptor
+      const clickOsc = ctx.createOscillator();
+      const clickGain = ctx.createGain();
+      clickOsc.type = 'square';
+      clickOsc.frequency.setValueAtTime(1400, now);
+      clickOsc.frequency.exponentialRampToValueAtTime(220, now + 0.035);
+      clickGain.gain.setValueAtTime(0.18 * this.sfxVolume, now);
+      clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      clickOsc.connect(clickGain);
+      clickGain.connect(ctx.destination);
+      clickOsc.start(now);
+      clickOsc.stop(now + 0.045);
+
+      // Caída de frecuencia descendente (apagón de energía)
+      const dropOsc = ctx.createOscillator();
+      const dropGain = ctx.createGain();
+      dropOsc.type = 'sawtooth';
+      dropOsc.frequency.setValueAtTime(340, now + 0.03);
+      dropOsc.frequency.exponentialRampToValueAtTime(42, now + 0.45);
+      dropGain.gain.setValueAtTime(0.16 * this.sfxVolume, now + 0.03);
+      dropGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+      dropOsc.connect(dropGain);
+      dropGain.connect(ctx.destination);
+      dropOsc.start(now + 0.03);
+      dropOsc.stop(now + 0.48);
+    });
+  }
+
+  public playGunshotDark(): void {
+    this.playSfxFile('/sfx/disparo.mp3', 1, () => {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      // Ruido filtrado corto
+      const bufferSize = Math.floor(ctx.sampleRate * 0.14);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.035));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1600, now);
+      filter.Q.setValueAtTime(1.2, now);
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.35 * this.sfxVolume, now);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      noise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(ctx.destination);
+      noise.start(now);
+
+      // Golpe grave
+      const thump = ctx.createOscillator();
+      const thumpGain = ctx.createGain();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(170, now);
+      thump.frequency.exponentialRampToValueAtTime(38, now + 0.14);
+      thumpGain.gain.setValueAtTime(0.36 * this.sfxVolume, now);
+      thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      thump.connect(thumpGain);
+      thumpGain.connect(ctx.destination);
+      thump.start(now);
+      thump.stop(now + 0.16);
+    });
+  }
+
+  public playSpotlightClunk(): void {
+    this.playSfxFile('/sfx/foco.mp3', 1, () => {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(115, now + 0.075);
+      gain.gain.setValueAtTime(0.24 * this.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.09);
+
+      const ping = ctx.createOscillator();
+      const pingGain = ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(980, now);
+      pingGain.gain.setValueAtTime(0.08 * this.sfxVolume, now);
+      pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      ping.connect(pingGain);
+      pingGain.connect(ctx.destination);
+      ping.start(now);
+      ping.stop(now + 0.065);
+    });
+  }
+
+  public playTensionHeartbeat(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    [0, 0.18].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx === 0 ? 74 : 62, t);
+      osc.frequency.exponentialRampToValueAtTime(34, t + 0.11);
+      gain.gain.setValueAtTime((idx === 0 ? 0.16 : 0.11) * this.sfxVolume, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    });
+  }
+
+  // --- SFX específicos: El Gato Kamikaze ---
+
+  public playKamikazeMeow(): void {
+    this.playSfxFile('/sfx/gato-maullido.mp3', 1, () => {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.24);
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(0.22 * this.sfxVolume, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.27);
+    });
+  }
+
+  public playFuseBeep(urgency = 0): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const clamped = Math.max(0, Math.min(1, urgency));
+    const freq = 680 + clamped * 680;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime((0.06 + clamped * 0.05) * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  public playCartoonExplosion(): void {
+    this.playSfxFile('/sfx/explosion.mp3', 1, () => {
+      this.playComicExplosion();
+    });
+  }
+
+  public playNearMissWhoosh(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const bufferSize = Math.floor(ctx.sampleRate * 0.2);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.sin((i / bufferSize) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(360, now);
+    filter.frequency.exponentialRampToValueAtTime(2200, now + 0.1);
+    filter.frequency.exponentialRampToValueAtTime(420, now + 0.2);
+    filter.Q.setValueAtTime(2.0, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.24 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
   }
 }
 
