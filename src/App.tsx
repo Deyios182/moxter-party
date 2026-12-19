@@ -40,10 +40,12 @@ import {
   saveUserProfile,
 } from './firebase/socialService';
 import { MainMenu } from './components/MainMenu';
+import { SplashScreen } from './components/SplashScreen';
 import { CharacterCustomizer } from './components/CharacterCustomizer';
 import { DimensionalHome } from './components/DimensionalHome';
 import { LobbyView } from './components/LobbyView';
 import { GameScreen } from './components/GameScreen';
+import { soundFx } from './game/soundEffects';
 
 const PROFILE_STORAGE_KEY = 'moxter_party_profile_v2';
 
@@ -92,6 +94,7 @@ export const App: React.FC = () => {
   const [customization, setCustomization] = useState<PlayerCustomization>(
     loadSavedCustomization
   );
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   const [showCustomizer, setShowCustomizer] = useState<boolean>(false);
   const [showHome, setShowHome] = useState<boolean>(false);
   const [roomCode, setRoomCode] = useState<string | null>(null);
@@ -394,6 +397,33 @@ export const App: React.FC = () => {
     if (!roomCode || !room) return;
     await returnRoomToLobby(roomCode, room);
   };
+
+  // Cambiar pista musical automáticamente según la pantalla o minijuego
+  useEffect(() => {
+    if (showSplash) {
+      soundFx.setMusicTrack('none');
+      return;
+    }
+    if (room && roomCode) {
+      if (room.status === 'playing') {
+        soundFx.setMusicTrack(
+          room.minigame === 'lights_out' ? 'suspense' : 'action'
+        );
+      } else {
+        soundFx.setMusicTrack('lobby');
+      }
+      return;
+    }
+    if (showHome) {
+      soundFx.setMusicTrack('lobby');
+    } else {
+      soundFx.setMusicTrack('menu');
+    }
+  }, [showSplash, showHome, room?.status, room?.minigame, roomCode]);
+
+  if (showSplash) {
+    return <SplashScreen onFinish={() => setShowSplash(false)} />;
+  }
 
   if (showCustomizer) {
     return (

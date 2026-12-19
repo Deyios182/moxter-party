@@ -38,6 +38,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onLeaveRoom,
 }) => {
   const [muted, setMuted] = useState(soundFx.muted);
+  const [musicMuted, setMusicMuted] = useState(soundFx.musicMuted);
   const [touchJoystick, setTouchJoystick] = useState(() =>
     typeof window !== 'undefined'
       ? 'ontouchstart' in window || navigator.maxTouchPoints > 0
@@ -75,8 +76,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   }, [room.status]);
 
   const toggleMute = () => {
-    soundFx.muted = !muted;
-    setMuted(soundFx.muted);
+    const next = !muted;
+    soundFx.setMuted(next);
+    setMuted(next);
+  };
+
+  const toggleMusic = () => {
+    const next = !musicMuted;
+    soundFx.setMusicMuted(next);
+    setMusicMuted(next);
   };
 
   const handleManualMoxterSnap = () => {
@@ -183,8 +191,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
           <button
             type="button"
+            onClick={toggleMusic}
+            title={musicMuted ? 'Activar música' : 'Silenciar música'}
+            className={`cartoon-btn p-2 text-xs font-extrabold ${
+              musicMuted ? 'bg-[#FFE3E8] text-[#D90429]' : 'bg-[#FFCF48] text-ink'
+            }`}
+          >
+            {musicMuted ? '🔇🎵' : '🎵'}
+          </button>
+
+          <button
+            type="button"
             onClick={toggleMute}
-            title={muted ? 'Activar sonido' : 'Silenciar'}
+            title={muted ? 'Activar sonido' : 'Silenciar todo'}
             className="cartoon-btn p-2 bg-white text-ink"
           >
             {muted ? (

@@ -64,6 +64,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [joinCode, setJoinCode] = useState(initialJoinCode);
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [muted, setMuted] = useState(soundFx.muted);
+  const [musicMuted, setMusicMuted] = useState(soundFx.musicMuted);
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,8 +78,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   };
 
   const toggleSound = () => {
-    soundFx.muted = !muted;
-    setMuted(soundFx.muted);
+    const next = !muted;
+    soundFx.setMuted(next);
+    setMuted(next);
+  };
+
+  const toggleMusic = () => {
+    const next = !musicMuted;
+    soundFx.setMusicMuted(next);
+    setMusicMuted(next);
   };
 
   return (
@@ -433,7 +441,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
             <div className="flex items-center justify-between bg-white border-[2.5px] border-ink rounded-2xl p-3.5">
               <span className="text-sm font-extrabold">
-                Efectos de Sonido Cartoon
+                Audio General (SFX + Música)
               </span>
               <button
                 type="button"
@@ -451,6 +459,21 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     <Volume2 className="w-4 h-4" /> Activo
                   </>
                 )}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between bg-white border-[2.5px] border-ink rounded-2xl p-3.5">
+              <span className="text-sm font-extrabold">
+                Música de Fondo
+              </span>
+              <button
+                type="button"
+                onClick={toggleMusic}
+                className={`cartoon-btn px-3.5 py-2 text-xs flex items-center gap-1.5 ${
+                  musicMuted ? 'bg-[#FFE3E8]' : 'bg-[#FFCF48]'
+                }`}
+              >
+                {musicMuted ? '🎵 Apagada' : '🎵 Encendida'}
               </button>
             </div>
 

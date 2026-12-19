@@ -1,13 +1,22 @@
+export type MusicTrack = 'none' | 'menu' | 'lobby' | 'action' | 'suspense';
+
 /**
- * Sintetizador de efectos de sonido cartoon 100% procedural (Web Audio API)
- * Incluye sonidos de chasquido mágico dimensional de Moxter.
+ * Motor de Audio 100% Procedural (Web Audio API):
+ * - Jingle oficial de Volashos Studios
+ * - Música de fondo dinámica por escena (Menú, Sala/Guarida, Acción, Suspenso)
+ * - Efectos cartoon (boing, maullidos, bufidos, explosiones, golpes Smash, clics UI)
  */
 class CartoonSoundEngine {
   private ctx: AudioContext | null = null;
   public muted = false;
+  public musicMuted = false;
 
-  private getContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+  private currentTrack: MusicTrack = 'none';
+  private musicTimer: ReturnType<typeof setInterval> | null = null;
+  private stepIndex = 0;
+
+  public getContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -23,7 +32,187 @@ class CartoonSoundEngine {
     return this.ctx;
   }
 
+  public unlock(): void {
+    this.getContext();
+  }
+
+  public setMuted(mute: boolean): void {
+    this.muted = mute;
+    if (mute) {
+      this.stopMusicLoop();
+    } else if (!this.musicMuted && this.currentTrack !== 'none') {
+      this.startMusicLoop();
+    }
+  }
+
+  public setMusicMuted(mute: boolean): void {
+    this.musicMuted = mute;
+    if (mute) {
+      this.stopMusicLoop();
+    } else if (!this.muted && this.currentTrack !== 'none') {
+      this.startMusicLoop();
+    }
+  }
+
+  public setMusicTrack(track: MusicTrack): void {
+    if (this.currentTrack === track && this.musicTimer) return;
+    this.currentTrack = track;
+    this.stepIndex = 0;
+    this.stopMusicLoop();
+    if (track !== 'none' && !this.muted && !this.musicMuted) {
+      this.startMusicLoop();
+    }
+  }
+
+  private stopMusicLoop(): void {
+    if (this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  private startMusicLoop(): void {
+    this.stopMusicLoop();
+    const intervalMs =
+      this.currentTrack === 'action'
+        ? 165
+        : this.currentTrack === 'suspense'
+        ? 290
+        : 220;
+
+    this.musicTimer = setInterval(() => {
+      if (this.muted || this.musicMuted || this.currentTrack === 'none') return;
+      const ctx = this.getContext();
+      if (!ctx || ctx.state !== 'running') return;
+      this.playMusicStep(ctx, this.currentTrack, this.stepIndex++);
+    }, intervalMs);
+  }
+
+  private playTone(
+    ctx: AudioContext,
+    freq: number,
+    duration: number,
+    type: OscillatorType,
+    volume: number,
+    delay = 0
+  ): void {
+    const start = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.02);
+  }
+
+  private playMusicStep(
+    ctx: AudioContext,
+    track: MusicTrack,
+    step: number
+  ): void {
+    if (track === 'menu') {
+      // Cabaret travieso de Moxter en Do menor / escala circense
+      const bass = [130.81, 0, 196.0, 0, 155.56, 0, 196.0, 0];
+      const lead = [
+        523.25, 0, 622.25, 587.33, 523.25, 0, 493.88, 392.0,
+        523.25, 0, 622.25, 698.46, 622.25, 587.33, 523.25, 0,
+      ];
+      const b = bass[step % bass.length];
+      const l = lead[step % lead.length];
+      if (b > 0) this.playTone(ctx, b, 0.17, 'triangle', 0.045);
+      if (l > 0) this.playTone(ctx, l, 0.15, 'sine', 0.038);
+    } else if (track === 'lobby') {
+      // Loop chill saltarín para Sala de Fiesta y Mi Guarida
+      const bass = [164.81, 0, 220.0, 0, 196.0, 0, 246.94, 0];
+      const lead = [
+        659.25, 0, 587.33, 659.25, 0, 783.99, 659.25, 0,
+        523.25, 0, 587.33, 659.25, 587.33, 0, 493.88, 0,
+      ];
+      const b = bass[step % bass.length];
+      const l = lead[step % lead.length];
+      if (b > 0) this.playTone(ctx, b, 0.16, 'triangle', 0.04);
+      if (l > 0) this.playTone(ctx, l, 0.14, 'triangle', 0.03);
+    } else if (track === 'action') {
+      // Ritmo rápido energético para los minijuegos
+      const bass = [146.83, 293.66, 174.61, 293.66, 196.0, 293.66, 174.61, 220.0];
+      const lead = [
+        587.33, 0, 698.46, 783.99, 880.0, 0, 783.99, 698.46,
+        587.33, 659.25, 698.46, 0, 880.0, 987.77, 1046.5, 0,
+      ];
+      const b = bass[step % bass.length];
+      const l = lead[step % lead.length];
+      if (b > 0) this.playTone(ctx, b, 0.11, 'triangle', 0.05);
+      if (l > 0) this.playTone(ctx, l, 0.12, 'square', 0.018);
+    } else if (track === 'suspense') {
+      // Pulso tenso grave para ¡Apaguen las Luces!
+      const pulse = [98.0, 0, 0, 103.83, 98.0, 0, 116.54, 0];
+      const p = pulse[step % pulse.length];
+      if (p > 0) this.playTone(ctx, p, 0.24, 'sine', 0.065);
+      if (step % 8 === 4) this.playTone(ctx, 740, 0.08, 'sine', 0.016);
+    }
+  }
+
+  /**
+   * Jingle oficial de apertura de VOLASHOS STUDIOS.
+   */
+  playStudioJingle(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const notes = [
+      { f: 392.0, d: 0.14, t: 0.0, w: 'triangle' as OscillatorType },
+      { f: 493.88, d: 0.14, t: 0.11, w: 'triangle' as OscillatorType },
+      { f: 587.33, d: 0.16, t: 0.22, w: 'triangle' as OscillatorType },
+      { f: 783.99, d: 0.42, t: 0.34, w: 'sawtooth' as OscillatorType },
+      { f: 1174.66, d: 0.35, t: 0.46, w: 'sine' as OscillatorType },
+    ];
+    notes.forEach((n) => {
+      this.playTone(
+        ctx,
+        n.f,
+        n.d,
+        n.w,
+        n.w === 'sawtooth' ? 0.08 : 0.14,
+        n.t
+      );
+    });
+  }
+
+  playUiClick(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.05);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  playPowerup(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.playTone(ctx, 523.25, 0.1, 'triangle', 0.12, 0);
+    this.playTone(ctx, 659.25, 0.1, 'triangle', 0.12, 0.07);
+    this.playTone(ctx, 783.99, 0.18, 'triangle', 0.14, 0.14);
+  }
+
   playBoing(): void {
+    if (this.muted) return;
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -40,10 +229,8 @@ class CartoonSoundEngine {
     osc.stop(now + 0.17);
   }
 
-  /**
-   * Maullido cartoon expresivo ("¡MIAU!") para el Gato Kamikaze.
-   */
   playCatMeow(urgent = false): void {
+    if (this.muted) return;
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -75,10 +262,8 @@ class CartoonSoundEngine {
     osc.stop(now + 0.38);
   }
 
-  /**
-   * Bufido / maullido nervioso cuando la mecha del gato está por explotar.
-   */
   playCatHiss(): void {
+    if (this.muted) return;
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -106,7 +291,27 @@ class CartoonSoundEngine {
     noise.start(now);
   }
 
+  playBombPass(): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(780, now + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.18);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.21);
+  }
+
   playMoxterSpell(): void {
+    if (this.muted) return;
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -127,25 +332,8 @@ class CartoonSoundEngine {
     });
   }
 
-  playBombPass(): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(320, now);
-    osc.frequency.exponentialRampToValueAtTime(780, now + 0.08);
-    osc.frequency.exponentialRampToValueAtTime(440, now + 0.18);
-    gain.gain.setValueAtTime(0.22, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.21);
-  }
-
   playTick(urgent = false): void {
+    if (this.muted) return;
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -162,6 +350,7 @@ class CartoonSoundEngine {
   }
 
   playComicExplosion(): void {
+    if (this.muted) return;
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -182,7 +371,8 @@ class CartoonSoundEngine {
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.12));
+      data[i] =
+        (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.12));
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
@@ -199,6 +389,7 @@ class CartoonSoundEngine {
   }
 
   playVictoryFanfare(): void {
+    if (this.muted) return;
     const ctx = this.getContext();
     if (!ctx) return;
     const notes = [523.25, 659.25, 783.99, 1046.5];
