@@ -270,7 +270,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
             {/* Cuadrícula 3x2 dinámica según categoría */}
             {category === 'species' && (
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[45vh] overflow-y-auto p-1">
                 {PLUSHIE_SPECIES_LIST.map((sp) => {
                   const selected = customization.species === sp.id;
                   return (
@@ -283,7 +283,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                         soundFx.playBoing();
                         pick(sp);
                       }}
-                      className={`p-3 rounded-2xl border-[3px] border-ink flex flex-col items-center gap-1 transition ${
+                      className={`min-w-0 p-1 rounded-2xl border-[3px] border-ink flex flex-col items-center gap-1 transition ${
                         selected
                           ? 'bg-[#FFF5B8] ring-4 ring-[#FFCF48] -translate-y-0.5 shadow-cartoon-sm'
                           : 'bg-[#EAD2B3] hover:bg-[#F3DFC4]'
