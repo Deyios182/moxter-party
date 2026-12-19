@@ -15,6 +15,7 @@ import {
   declareWinnerAuthoritative,
   detonateBombAuthoritative,
   eliminatePlayerAuthoritative,
+  getServerNow,
   handleSmashRingOutAuthoritative,
   submitLightsOutShot,
   submitSmashAttack,
@@ -469,7 +470,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
   const handlePrimaryAction = () => {
     const r = roomRef.current;
     if (r.status !== 'playing') return;
-    if ((r.countdownEndsAt ?? 0) > Date.now()) return;
+    if ((r.countdownEndsAt ?? 0) > getServerNow()) return;
 
     if (r.minigame === 'hot_potato') {
       const me = r.players?.[currentUid];
@@ -757,7 +758,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
       const minigame = currentRoom.minigame ?? 'hot_potato';
       const isHost = currentRoom.hostId === currentUid;
       const isPlaying = currentRoom.status === 'playing';
-      const nowEpoch = Date.now();
+      const nowEpoch = getServerNow();
       const countdownEnds = currentRoom.countdownEndsAt ?? 0;
       const isCountingDown = isPlaying && countdownEnds > nowEpoch;
 
@@ -1723,7 +1724,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
                   }
                   await syncMinigameRuntimeState(roomCode, {
                     lightsPhase: 'recon',
-                    lightsPhaseEndsAt: Date.now() + 3400,
+                    lightsPhaseEndsAt: getServerNow() + 3400,
                     lightsShots: {},
                     lightsHits: {},
                     lightsTrajectories: {},
@@ -2149,9 +2150,10 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
 
           // Conteo regresivo 3 - 2 - 1 - ¡CAOS! al iniciar cualquier minijuego
           if (isPlaying && countdownEnds > 0) {
-            const remMs = countdownEnds - nowEpoch;
+            const rawRemMs = countdownEnds - nowEpoch;
+            const remMs = rawRemMs > 5000 ? 3000 : rawRemMs;
             if (remMs > 0) {
-              const secNum = Math.ceil(remMs / 1000);
+              const secNum = Math.min(3, Math.max(1, Math.ceil(remMs / 1000)));
               if (secNum !== lastCountdownSecRef.current) {
                 lastCountdownSecRef.current = secNum;
                 soundFx.playTick(secNum === 1);

@@ -11,7 +11,10 @@ import {
   Wand2,
 } from 'lucide-react';
 import { MINIGAME_CATALOG, type RoomData } from '../types/game';
-import { triggerMoxterChaosAuthoritative } from '../firebase/roomService';
+import {
+  getServerNow,
+  triggerMoxterChaosAuthoritative,
+} from '../firebase/roomService';
 import { HotPotatoCanvas } from '../game/HotPotatoCanvas';
 import { MOXTER_VICTORY_QUOTES } from '../game/moxterLore';
 import { soundFx } from '../game/soundEffects';
@@ -58,7 +61,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   useEffect(() => {
     const interval = setInterval(() => {
-      const now = Date.now();
+      const now = getServerNow();
       setNowMs(now);
       if (room.status === 'playing' && room.roundEndsAt) {
         setRemainingSec(Math.max(0, (room.roundEndsAt - now) / 1000));

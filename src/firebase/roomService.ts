@@ -44,6 +44,29 @@ export interface AuthSession {
   mode: 'firebase' | 'local_fallback';
 }
 
+let serverTimeOffsetMs = 0;
+
+if (isFirebaseConfigured && db) {
+  try {
+    onValue(ref(db, '.info/serverTimeOffset'), (snap) => {
+      const val = snap.val();
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        serverTimeOffsetMs = val;
+      }
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Devuelve la hora sincronizada con el servidor de Firebase (ms) para evitar
+ * desfases de reloj entre las PCs/celulares de distintos jugadores.
+ */
+export function getServerNow(): number {
+  return Date.now() + serverTimeOffsetMs;
+}
+
 const activeDisconnectRefs = new Map<string, OnDisconnect>();
 
 const BOT_NAMES = [
@@ -567,7 +590,7 @@ export async function startHotPotatoGame(
   if (playerIds.length === 0) return;
 
   const minigame = room.minigame ?? 'hot_potato';
-  const now = Date.now();
+  const now = getServerNow();
   const countdownMs = 3200;
   const startAt = now + countdownMs;
   const updatedPlayers: Record<string, PlayerState> = {};
