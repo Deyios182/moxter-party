@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Music, Volume2, VolumeX } from 'lucide-react';
+import { musicManager } from '../game/musicManager';
 import { soundFx } from '../game/soundEffects';
 
 interface VolumeControlPanelProps {
@@ -10,32 +11,43 @@ export const VolumeControlPanel: React.FC<VolumeControlPanelProps> = ({
   compact = false,
 }) => {
   const [musicVol, setMusicVol] = useState(() =>
-    Math.round(soundFx.musicVolume * 100)
+    Math.round(musicManager.getVolume() * 100)
   );
   const [sfxVol, setSfxVol] = useState(() =>
     Math.round(soundFx.sfxVolume * 100)
   );
-  const [muted, setMuted] = useState(soundFx.muted);
-  const [musicMuted, setMusicMuted] = useState(soundFx.musicMuted);
+  const [masterMuted, setMasterMuted] = useState(
+    () => musicManager.isMuted() || soundFx.muted
+  );
 
   const handleMusicSlider = (val: number) => {
     setMusicVol(val);
-    soundFx.setMusicVolume(val / 100);
-    if (val > 0 && musicMuted) {
+    const normalized = val / 100;
+    musicManager.setVolume(normalized);
+    soundFx.setMusicVolume(normalized);
+    if (val > 0 && masterMuted) {
+      musicManager.setMuted(false);
+      soundFx.setMuted(false);
       soundFx.setMusicMuted(false);
-      setMusicMuted(false);
+      setMasterMuted(false);
     }
   };
 
   const handleSfxSlider = (val: number) => {
     setSfxVol(val);
     soundFx.setSfxVolume(val / 100);
+    if (val > 0 && masterMuted) {
+      musicManager.setMuted(false);
+      soundFx.setMuted(false);
+      setMasterMuted(false);
+    }
   };
 
   const toggleAllMute = () => {
-    const next = !muted;
+    const next = !masterMuted;
+    musicManager.setMuted(next);
     soundFx.setMuted(next);
-    setMuted(next);
+    setMasterMuted(next);
   };
 
   return (
@@ -52,12 +64,12 @@ export const VolumeControlPanel: React.FC<VolumeControlPanelProps> = ({
           type="button"
           onClick={toggleAllMute}
           className={`cartoon-btn px-2.5 py-1 text-[11px] flex items-center gap-1 ${
-            muted ? 'bg-[#FFE3E8] text-[#9B001C]' : 'bg-[#C5F846] text-ink'
+            masterMuted ? 'bg-[#FFE3E8] text-[#9B001C]' : 'bg-[#C5F846] text-ink'
           }`}
         >
-          {muted ? (
+          {masterMuted ? (
             <>
-              <VolumeX className="w-3.5 h-3.5" /> Silencio
+              <VolumeX className="w-3.5 h-3.5" /> Silenciar todo
             </>
           ) : (
             <>
@@ -74,13 +86,13 @@ export const VolumeControlPanel: React.FC<VolumeControlPanelProps> = ({
             <Music className="w-3.5 h-3.5 text-[#7B2CBF]" />
             Música
           </span>
-          <span className="text-[#7B2CBF]">{musicMuted ? '0%' : `${musicVol}%`}</span>
+          <span className="text-[#7B2CBF]">{masterMuted ? '0%' : `${musicVol}%`}</span>
         </div>
         <input
           type="range"
           min={0}
           max={100}
-          value={musicMuted ? 0 : musicVol}
+          value={masterMuted ? 0 : musicVol}
           onChange={(e) => handleMusicSlider(Number(e.target.value))}
           className="w-full accent-[#A84CF5] cursor-pointer"
         />
@@ -93,13 +105,13 @@ export const VolumeControlPanel: React.FC<VolumeControlPanelProps> = ({
             <Volume2 className="w-3.5 h-3.5 text-[#D97706]" />
             Efectos (SFX)
           </span>
-          <span className="text-[#D97706]">{sfxVol}%</span>
+          <span className="text-[#D97706]">{masterMuted ? '0%' : `${sfxVol}%`}</span>
         </div>
         <input
           type="range"
           min={0}
           max={100}
-          value={sfxVol}
+          value={masterMuted ? 0 : sfxVol}
           onChange={(e) => handleSfxSlider(Number(e.target.value))}
           onMouseUp={() => soundFx.playUiClick()}
           onTouchEnd={() => soundFx.playUiClick()}

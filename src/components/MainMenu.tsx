@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Home,
@@ -21,6 +21,7 @@ import {
   MOXTER_MENU_QUOTES,
 } from '../game/moxterLore';
 import { soundFx } from '../game/soundEffects';
+import { musicManager } from '../game/musicManager';
 import { FullscreenButton } from './FullscreenButton';
 import { VolumeControlPanel } from './VolumeControlPanel';
 import { PlushieAvatar } from './PlushieAvatar';
@@ -62,6 +63,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   );
   const [joinCode, setJoinCode] = useState(initialJoinCode);
   const [quoteIdx, setQuoteIdx] = useState(0);
+
+  useEffect(() => {
+    musicManager.setSpeed(1.0);
+    musicManager.setDucking(1.0);
+    musicManager.play('/menu-theme.mp3');
+  }, []);
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
