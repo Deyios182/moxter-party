@@ -169,7 +169,7 @@ export const App: React.FC = () => {
     }
     if (room.status !== 'round_end') return;
 
-    const roundKey = `${roomCode}_${room.lastExplosion?.at ?? 'end'}_${room.winnerId ?? 'none'}`;
+    const roundKey = `${roomCode}_${room.countdownEndsAt ?? 0}_${room.lastExplosion?.at ?? 'end'}_${room.winnerId ?? 'none'}`;
     if (rewardedRoundSignalRef.current === roundKey) return;
     rewardedRoundSignalRef.current = roundKey;
 

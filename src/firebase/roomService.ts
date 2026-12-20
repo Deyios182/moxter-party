@@ -69,14 +69,7 @@ export function getServerNow(): number {
 
 const activeDisconnectRefs = new Map<string, OnDisconnect>();
 
-const BOT_NAMES = [
-  'Cuddles Jr.',
-  'Fluffy Pum',
-  'Peón de Moxter',
-  'Mermeladín',
-  'Pelusita',
-  'Chispita',
-];
+
 
 export async function ensureAuthSession(): Promise<AuthSession> {
   if (!isFirebaseConfigured || !auth) {
@@ -389,16 +382,17 @@ export async function addBotToRoom(code: string, room: RoomData): Promise<void> 
   const palettePick =
     PLUSHIE_PALETTE.find((c) => !usedColors.has(c.hex)) ??
     PLUSHIE_PALETTE[count % PLUSHIE_PALETTE.length];
-  const speciesPick =
-    PLUSHIE_SPECIES_LIST[count % PLUSHIE_SPECIES_LIST.length].id;
-  const botName = BOT_NAMES[count % BOT_NAMES.length];
+  const cast = PLUSHIE_SPECIES_LIST.filter(sp => sp.id !== 'axolotl');
+  const available = cast.filter(sp => !Object.values(players).some(p => p.species === sp.id));
+  const pool = available.length ? available : cast;
+  const star = pool[Math.floor(Math.random() * pool.length)];
 
   const botState: PlayerState = {
     ...createInitialPlayerState(
       {
-        name: `${botName}`,
-        color: palettePick.hex,
-        species: speciesPick,
+        name: star.label,
+        color: usedColors.has(star.coat) ? palettePick.hex : star.coat,
+        species: star.id,
         outfit: OUTFIT_CATALOG[count % OUTFIT_CATALOG.length].id,
         accessory: ACCESSORY_CATALOG[count % ACCESSORY_CATALOG.length].id,
         emote: EMOTE_CATALOG[count % EMOTE_CATALOG.length].id,
@@ -577,9 +571,8 @@ export async function joinPublicConvocatoriaRoom(
 }
 
 function computeFuseDurationMs(aliveCount: number): number {
-  if (aliveCount >= 5) return 14000;
-  if (aliveCount >= 3) return 12000;
-  return 10500;
+  // La mecha pertenece a la ronda, no al portador.
+  return aliveCount > 4 ? 5500 : aliveCount > 2 ? 7000 : 6000;
 }
 
 export async function startHotPotatoGame(
@@ -659,7 +652,7 @@ export async function startHotPotatoGame(
     roundEndsAt = startAt + 45000;
     minigameState = {
       eyePhase: 'green',
-      eyeSwitchAt: startAt + 3200,
+      eyeSwitchAt: startAt + 1450,
     };
     playerIds.forEach((id, idx) => {
       const prev = room.players[id];
@@ -725,6 +718,8 @@ export async function startHotPotatoGame(
       { x: 710, y: 455 },
       { x: 480, y: 120 },
       { x: 480, y: 480 },
+      { x: 150, y: 300 },
+      { x: 810, y: 300 },
     ];
     playerIds.forEach((id, idx) => {
       const prev = room.players[id];
@@ -831,7 +826,7 @@ export async function handleSmashRingOutAuthoritative(
   const victim = room.players?.[victimUid];
   if (!victim || !victim.alive || room.status !== 'playing') return;
 
-  const now = Date.now();
+  const now = getServerNow();
   const prevStocks = room.minigameState?.smashStocks?.[victimUid] ?? 3;
   const nextStocks = Math.max(0, prevStocks - 1);
 
@@ -991,7 +986,7 @@ export async function eliminatePlayerAuthoritative(
   const victim = room.players?.[victimUid];
   if (!victim || !victim.alive || room.status !== 'playing') return;
 
-  const now = Date.now();
+  const now = getServerNow();
   const explosionEvent = {
     uid: victimUid,
     name: victim.name,
@@ -1106,7 +1101,7 @@ export async function triggerMoxterChaosAuthoritative(
   latestPositions?: Record<string, { x: number; y: number }>
 ): Promise<void> {
   if (room.status !== 'playing') return;
-  const now = Date.now();
+  const now = getServerNow();
   const entries = Object.entries(room.players ?? {});
   const aliveEntries = entries.filter(([, p]) => p.alive);
   const deadEntries = entries.filter(([, p]) => !p.alive);
@@ -1119,10 +1114,10 @@ export async function triggerMoxterChaosAuthoritative(
   if (aliveEntries.length >= 2) {
     candidates.push('portal_swap');
   }
-  if (room.roundEndsAt - now > 5500) {
+  if (room.minigame === 'hot_potato' && room.roundEndsAt - now > 5500) {
     candidates.push('fuse_tamper');
   }
-  if (deadEntries.length >= 1 && aliveEntries.length >= 2) {
+  if (room.minigame !== 'hot_potato' && room.minigame !== 'lights_out' && room.minigame !== 'smash_brawl' && deadEntries.length >= 1 && aliveEntries.length >= 2) {
     candidates.push('cheap_resurrection');
   }
 
@@ -1296,7 +1291,7 @@ export async function attachKamikazeCat(
   x: number,
   y: number
 ): Promise<void> {
-  const now = Date.now();
+  const now = getServerNow();
   const catState: KamikazeCatState = {
     mode: 'attached',
     x: Math.round(x),
@@ -1338,8 +1333,8 @@ export async function throwKamikazeCat(
   y: number,
   angle: number
 ): Promise<void> {
-  const now = Date.now();
-  const speed = 530;
+  const now = getServerNow();
+  const speed = 680;
   const catState: KamikazeCatState = {
     mode: 'thrown',
     x: Math.round(x),
@@ -1348,8 +1343,8 @@ export async function throwKamikazeCat(
     vy: Math.round(Math.sin(angle) * speed),
     attachedToUid: null,
     ignoreUid: fromUid,
-    ignoreUntil: now + 380,
-    thrownUntil: now + 650,
+    ignoreUntil: now + 480,
+    thrownUntil: now + 780,
   };
 
   if (isFirebaseConfigured && db) {
@@ -1376,7 +1371,7 @@ export async function transferBombAuthoritative(
   collisionY: number,
   lastTransferredAt = 0
 ): Promise<boolean> {
-  const now = Date.now();
+  const now = getServerNow();
   if (now - lastTransferredAt < BOMB_COOLDOWN_MS) {
     return false;
   }
@@ -1425,13 +1420,13 @@ export async function detonateBombAuthoritative(
 ): Promise<void> {
   const entries = Object.entries(room.players ?? {});
   let bombEntry = entries.find(([, p]) => p.alive && p.isBomb);
-  const now = Date.now();
+  const now = getServerNow();
 
   // Si el gato estaba suelto/volando al llegar a 0s, explota al jugador vivo más cercano al gato
   if (!bombEntry) {
     const aliveEntries = entries.filter(([, p]) => p.alive);
     if (aliveEntries.length === 0) return;
-    const catPos = room.minigameState?.kamikazeCat ?? {
+    const catPos = latestPositions?.__cat ?? room.minigameState?.kamikazeCat ?? {
       x: ARENA_WIDTH / 2,
       y: ARENA_HEIGHT / 2,
     };

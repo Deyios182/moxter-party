@@ -69,10 +69,17 @@ export function createDefaultUserProfile(uid: string): PersistentUserProfile {
         room: 'pocket_attic',
       },
       {
+        instanceId: sofaId,
+        catalogId: 'carnival_sofa',
+        x: 28,
+        y: 47,
+        room: 'pocket_attic',
+      },
+      {
         instanceId: arcadeId,
         catalogId: 'scrap_arcade',
         x: 80,
-        y: 34,
+        y: 44,
         room: 'pocket_attic',
       },
     ],

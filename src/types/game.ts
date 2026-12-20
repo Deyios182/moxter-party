@@ -102,6 +102,11 @@ export type PlushieSpecies =
   | 'axolotl'
   | 'frog'
   | 'bear'
+  | 'fox'
+  | 'dog'
+  | 'mouse'
+  | 'skunk'
+  | 'beaver'
   | 'cat';
 
 export type OutfitId =
@@ -317,13 +322,20 @@ export const PLUSHIE_SPECIES_LIST: {
   id: PlushieSpecies;
   label: string;
   emoji: string;
+  coat: string;
+  bio: string;
 }[] = [
-  { id: 'raccoon', label: 'Mapache', emoji: '🦝' },
-  { id: 'bunny', label: 'Conejo', emoji: '🐰' },
-  { id: 'axolotl', label: 'Ajolote', emoji: '🦎' },
-  { id: 'frog', label: 'Rana', emoji: '🐸' },
-  { id: 'bear', label: 'Oso', emoji: '🐻' },
-  { id: 'cat', label: 'Michi', emoji: '🐱' },
+  { id: 'raccoon', label: 'El Tramposo', emoji: '🦝', coat: '#AF918B', bio: 'Mapache sinvergüenza. Hasta cuando pierde parece que te ganó.' },
+  { id: 'bunny', label: 'Rabit el Rabit', emoji: '🐰', coat: '#FFDF58', bio: 'Conejo malvado. Esos dientes nunca anuncian nada bueno.' },
+  { id: 'fox', label: 'La Zorrikueta', emoji: '🦊', coat: '#FF9047', bio: 'Zorra coqueta. Se enamora antes de que termine la cuenta atrás.' },
+  { id: 'frog', label: 'Zapito Pito', emoji: '🐸', coat: '#B5E63D', bio: 'Rana de mirada perdida. Vive a medio salto de otra dimensión.' },
+  { id: 'bear', label: 'Asom Broso', emoji: '🐻', coat: '#BC723B', bio: 'Oso rabioso. Lo despertaron a mitad de la hibernación.' },
+  { id: 'cat', label: 'Gaturry', emoji: '🐱', coat: '#DDA4F3', bio: 'Gata astuta y asustadiza. Calcula la salida antes de entrar.' },
+  { id: 'beaver', label: 'Casti el Castigador', emoji: '🦫', coat: '#D18341', bio: 'Castor de pura fachada. Se hace el rudo y tiembla por dentro.' },
+  { id: 'skunk', label: 'Edi la Dionda', emoji: '🦨', coat: '#534153', bio: 'Mofeta de mirada inocente. Coquetea sin darse cuenta.' },
+  { id: 'mouse', label: 'Ratero Malas Pulgas', emoji: '🐭', coat: '#FFC1AA', bio: 'Ratón de mecha corta. Siempre encuentra algo que reclamar.' },
+  { id: 'dog', label: 'Dora', emoji: '🐶', coat: '#51404B', bio: 'Border collie despistada. Todavía está buscando la pelota.' },
+  { id: 'axolotl', label: 'Ajolote', emoji: '🦎', coat: '#FDA4BA', bio: 'Invitado del taller original.' },
 ];
 
 export const OUTFIT_CATALOG: {

@@ -1,3 +1,4 @@
+import { attic, furniture } from '../game/homeArt';
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -101,12 +102,13 @@ export const DimensionalHome: React.FC<DimensionalHomeProps> = ({
 
   // Disparar una Convocatoria Pública sorpresa mientras el usuario decora/explora
   useEffect(() => {
+    if (editMode || arcadeActive || showHomeShop || surpriseOffer || todoONadaBombs.length) return;
     const timer = setTimeout(() => {
       soundFx.playMoxterSpell();
       setShowPublicSummon(true);
     }, 14000);
     return () => clearTimeout(timer);
-  }, []);
+  }, [editMode, arcadeActive, showHomeShop, surpriseOffer, todoONadaBombs.length]);
 
   // Temporizador del Desafío "Todo o Nada"
   useEffect(() => {
@@ -128,32 +130,27 @@ export const DimensionalHome: React.FC<DimensionalHomeProps> = ({
     return () => clearInterval(id);
   }, [todoONadaTimer, todoONadaBombs.length]);
 
-  // Temporizador de la Máquina Arcade casera
+  // El tiempo sigue corriendo aunque cambie el marcador.
   useEffect(() => {
-    if (!arcadeActive || arcadeTimeLeft <= 0) return;
-    const id = setInterval(() => {
-      setArcadeTimeLeft((prev) => {
-        if (prev <= 1) {
-          setArcadeActive(false);
-          const earned = arcadeScore * 12;
-          if (earned > 0) {
-            const nextP = {
-              ...userProfile,
-              coins: userProfile.coins + earned,
-            };
-            onProfileChange(nextP);
-            void saveUserProfile(nextP);
-          }
-          soundFx.playVictoryFanfare();
-          setInteractionMsg(
-            `🕹️ ¡Fin del Arcade! Atrapaste ${arcadeScore} patitos astrales y ganaste +${earned} ★ fichas.`
-          );
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
+    if (!arcadeActive) return;
+    const end = Date.now() + 10000;
+    const timer = setInterval(() => {
+      setArcadeTimeLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000)));
+    }, 100);
+    return () => clearInterval(timer);
+  }, [arcadeActive]);
+
+  useEffect(() => {
+    if (!arcadeActive || arcadeTimeLeft > 0) return;
+    setArcadeActive(false);
+    const earned = arcadeScore * 12;
+    if (earned > 0) {
+      const nextP = { ...userProfile, coins: userProfile.coins + earned };
+      onProfileChange(nextP);
+      void saveUserProfile(nextP);
+    }
+    soundFx.playVictoryFanfare();
+    setInteractionMsg(`¡Fin del arcade! Atrapaste ${arcadeScore} patitos y ganaste ${earned} fichas.`);
   }, [arcadeActive, arcadeTimeLeft, arcadeScore, userProfile, onProfileChange]);
 
   const placedInCurrentRoom = userProfile.placedFurniture.filter(
@@ -165,6 +162,8 @@ export const DimensionalHome: React.FC<DimensionalHomeProps> = ({
   const unplacedInventory = userProfile.inventory.filter(
     (i) => !placedIds.has(i.instanceId)
   );
+  const picked = userProfile.inventory.find(i => i.instanceId === selectedToPlace);
+  useEffect(() => { setSelectedToPlace(null); }, [currentRoom]);
 
   const handleFloorClick = async (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -174,9 +173,13 @@ export const DimensionalHome: React.FC<DimensionalHomeProps> = ({
     );
     const py = Math.min(
       82,
-      Math.max(24, Math.round(((e.clientY - rect.top) / rect.height) * 100))
+      Math.max(40, Math.round(((e.clientY - rect.top) / rect.height) * 100))
     );
 
+    if (editMode && !selectedToPlace) {
+      setInteractionMsg('Selecciona un mueble o elige uno del baúl.');
+      return;
+    }
     if (editMode && selectedToPlace) {
       const invItem = userProfile.inventory.find(
         (i) => i.instanceId === selectedToPlace
@@ -216,7 +219,12 @@ export const DimensionalHome: React.FC<DimensionalHomeProps> = ({
     const def = ARTIFACT_CATALOG[placed.catalogId];
 
     if (editMode) {
-      // Guardar de vuelta en el inventario para reubicar
+      if (selectedToPlace !== placed.instanceId) {
+        setSelectedToPlace(placed.instanceId);
+        setInteractionMsg('Toca el piso para moverlo o vuelve a tocar el objeto para guardarlo.');
+        return;
+      }
+      setSelectedToPlace(null);
       soundFx.playTick(false);
       const nextF = userProfile.placedFurniture.filter(
         (f) => f.instanceId !== placed.instanceId
@@ -518,22 +526,13 @@ export const DimensionalHome: React.FC<DimensionalHomeProps> = ({
             editMode ? 'lg:col-span-8' : 'lg:col-span-12'
           } relative min-h-[360px] sm:min-h-[410px] rounded-3xl border-4 border-ink shadow-cartoon overflow-hidden cursor-pointer select-none ${roomStyle}`}
         >
-          {/* División pared / suelo de la habitación */}
-          <div className="absolute inset-x-0 top-0 h-[36%] border-b-4 border-ink/40 bg-black/15 pointer-events-none flex items-center justify-between px-8">
-            <div className="px-3 py-1 rounded-xl bg-black/30 text-white/90 text-xs font-extrabold border border-white/20">
-              {currentRoom === 'pocket_attic' && '📦 Espacio Dimensional Inicial'}
-              {currentRoom === 'astral_garden' && '🌌 Jardín Flotante Exterior'}
-              {currentRoom === 'secret_toilet_room' &&
-                '🚽 Bóveda Secreta del Inodoro'}
-            </div>
-            <div className="hidden sm:block text-xs font-bold text-white/75">
-              {editMode
-                ? selectedToPlace
-                  ? '📍 Haz clic en el piso para colocar el objeto seleccionado'
-                  : '🔨 Toca un objeto puesto para guardarlo o elige uno del baúl'
-                : '👆 Toca cualquier artefacto para usarlo'}
-            </div>
-          </div>
+            {currentRoom === 'pocket_attic' && (
+              <img alt="" src={attic} draggable={false} className="absolute inset-0 w-full h-full pointer-events-none" />
+            )}
+            {editMode && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%]"
+                style={{ background: 'radial-gradient(#fff8 1.5px,transparent 2px) 0 0/26px 26px' }} />
+            )}
 
           {/* Muebles y Artefactos colocados en esta habitación */}
           {placedInCurrentRoom.map((item) => {
@@ -542,22 +541,27 @@ export const DimensionalHome: React.FC<DimensionalHomeProps> = ({
               <button
                 key={item.instanceId}
                 type="button"
-                onClick={(e) => void handleInteractArtifact(e, item)}
-                style={{
-                  left: `${item.x}%`,
-                  top: `${item.y}%`,
-                  transform: 'translate(-50%, -50%)',
-                }}
-                className={`absolute z-10 group flex flex-col items-center transition-transform hover:scale-110 ${
-                  editMode ? 'animate-pulse' : ''
-                }`}
-              >
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#FFF7EC]/95 border-[3px] border-ink shadow-cartoon-sm flex items-center justify-center text-4xl sm:text-5xl">
-                  {def.emoji}
-                </div>
-                <span className="mt-1 px-2 py-0.5 rounded-lg bg-ink/85 text-white text-[10px] font-extrabold whitespace-nowrap">
-                  {editMode ? `📦 Quitar ${def.name}` : def.name}
-                </span>
+                  title={def.name}
+                  aria-label={def.name}
+                  aria-pressed={editMode && selectedToPlace === item.instanceId}
+                  onClick={(e) => void handleInteractArtifact(e, item)}
+                  style={{
+                    left: `${item.x}%`,
+                    top: `${Math.max(40, item.y)}%`,
+                    zIndex: item.catalogId === 'tattered_rug' ? 1 : Math.round(item.y / 5) + 2,
+                    transform: 'translate(-50%, -50%)',
+                    width: item.catalogId === 'tattered_rug' ? '37%' : item.catalogId === 'carnival_sofa' ? '23%' : '14%',
+                    maxWidth: item.catalogId === 'tattered_rug' ? 330 : item.catalogId === 'carnival_sofa' ? 192 : 114,
+                  }}
+                  className={`absolute group rounded-xl hover:brightness-110 ${selectedToPlace === item.instanceId ? 'ring-4 ring-yellow-300' : ''}`}
+                >
+                  <img src={furniture[item.catalogId]} alt="" draggable={false}
+                    className="pointer-events-none block w-full"
+                    style={{ aspectRatio: item.catalogId === 'tattered_rug' ? '3.4' : item.catalogId === 'carnival_sofa' ? '1.55' : '1.14',
+                      filter: 'drop-shadow(0 6px 2px #44122f55)' }} />
+                  <span className="absolute top-full left-1/2 -translate-x-1/2 rounded-lg px-2 bg-ink text-white text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus:opacity-100">
+                    {def.name}
+                  </span>
               </button>
             );
           })}
@@ -616,7 +620,19 @@ export const DimensionalHome: React.FC<DimensionalHomeProps> = ({
                 🎒 Tu Baúl Dimensional ({unplacedInventory.length})
               </h3>
               <p className="text-xs font-bold text-ink/70 mb-3">
-                Elige un objeto y haz clic en cualquier punto del suelo para colocarlo.
+                  {picked ? ARTIFACT_CATALOG[picked.catalogId].name + ' · Toca el suelo para colocar o mover.' : 'Elige un objeto del baúl o toca un mueble para moverlo.'}
+                </p>
+                {picked && (
+                  <div className="flex gap-2 mb-2">
+                    <button type="button" className="cartoon-btn p-2 bg-white" onClick={() => setSelectedToPlace(null)}>Cancelar</button>
+                    {placedIds.has(picked.instanceId) && <button type="button" className="cartoon-btn p-2 bg-[#FFDC65]" onClick={async () => {
+                      const next = await updatePlacedFurniture(userProfile, userProfile.placedFurniture.filter(f => f.instanceId !== picked.instanceId));
+                      onProfileChange(next);
+                      setSelectedToPlace(null);
+                    }}>Guardar en baúl</button>}
+                  </div>
+                )}
+                <p className="sr-only">Toca dos veces el mismo mueble para guardarlo.
               </p>
 
               <div className="space-y-2 overflow-y-auto max-h-[290px] pr-1">

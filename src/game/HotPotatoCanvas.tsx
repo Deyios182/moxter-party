@@ -1,3 +1,5 @@
+import { arenas } from './arenaRegistry';
+import { aimPoint, bladeRotation, botPhase, elapsedSeconds, shuffled, uniqueLeader } from './frameMath';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ARENA_HEIGHT,
@@ -28,7 +30,6 @@ import {
 } from '../firebase/roomService';
 import {
   createFloorJamSplat,
-  drawCartoonArena,
   drawKamikazeCat,
   drawPlushieCharacter,
   spawnComicExplosionParticles,
@@ -40,15 +41,8 @@ import {
 } from './cartoonRenderer';
 import {
   castLightsOutBullet,
-  drawBlenderArena,
-  drawFallingFloorArena,
-  drawLightsOutArena,
   drawLightsOutOverlay,
-  drawPaintJamArena,
-  drawRedLightArena,
-  drawSmashArena,
   drawSmashHudBadges,
-  drawZeroSafetyArena,
   FALL_COLS,
   FALL_PAD_X,
   FALL_PAD_Y,
@@ -134,10 +128,13 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
   const lastNetSyncRef = useRef<number>(0);
   const lastBotSyncRef = useRef<number>(0);
   const lastMinigameSyncRef = useRef<number>(0);
+  const pendingTiles = useRef(false);
   const lastMoxterAutoCastRef = useRef<number>(Date.now());
   const lastSyncedPosRef = useRef<{ x: number; y: number }>({ x: -999, y: -999 });
   const transferInFlightRef = useRef<boolean>(false);
   const roundActionLockRef = useRef<boolean>(false);
+  const catFlight = useRef(0);
+  const catSpawn = useRef(0);
   const detonatedRoundAtRef = useRef<number>(0);
   const seenExplosionAtRef = useRef<number>(0);
   const seenTransferAtRef = useRef<number>(0);
@@ -150,8 +147,9 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
   const prevRedLightPosRef = useRef<Map<string, { x: number; y: number }>>(
     new Map()
   );
-  const blindAimAngleRef = useRef<number>(Math.random() * Math.PI * 2);
+  const blindAimAngleRef = useRef<number>(Math.PI / 2);
   const localShotSentRef = useRef<number>(0);
+  const botAimRef = useRef(new Map<string, number>());
   const botShotSentRef = useRef<Set<string>>(new Set());
   const seenRevealIdxRef = useRef<number>(-1);
   const catRenderRef = useRef<{ x: number; y: number; vx: number; vy: number }>({
@@ -175,6 +173,11 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
   useEffect(() => {
     if (room.status === 'playing' && !room.lastExplosion) {
       jamSplatsRef.current = [];
+      catFlight.current = 0;
+      catSpawn.current = 0;
+      detonatedRoundAtRef.current = 0;
+      pendingTiles.current = false;
+      lastMinigameSyncRef.current = 0;
       lastMoxterAutoCastRef.current = Date.now();
       roundActionLockRef.current = false;
       brokenTilesRef.current = { ...(room.minigameState?.brokenTiles ?? {}) };
@@ -243,7 +246,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
         } else {
           botKnockbackRef.current.set(uid, { vx: 0, vy: 0 });
         }
-        smashRespawnGraceRef.current.set(uid, Date.now() + 1200);
+        smashRespawnGraceRef.current.set(uid, getServerNow() + 1400);
       }
       prevSmashStocksRef.current[uid] = st;
     });
@@ -529,7 +532,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
 
   const handlePrimaryAction = () => {
     const r = roomRef.current;
-    if (r.status !== 'playing') return;
+    if (r.status !== 'playing' || (r.roundEndsAt > 0 && getServerNow() >= r.roundEndsAt && r.minigame !== 'lights_out')) return;
     if ((r.countdownEndsAt ?? 0) > getServerNow()) return;
 
     if (r.minigame === 'hot_potato') {
@@ -542,8 +545,8 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
         catRenderRef.current = {
           x: rp.x,
           y: rp.y,
-          vx: Math.cos(angle) * 530,
-          vy: Math.sin(angle) * 530,
+          vx: Math.cos(angle) * 680,
+          vy: Math.sin(angle) * 680,
         };
         void throwKamikazeCat(roomCode, currentUid, rp.x, rp.y, angle).finally(
           () => {
@@ -601,9 +604,12 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ||
+          (e.target as HTMLElement | null)?.isContentEditable) return;
+      if (tag === 'BUTTON' && e.code === 'Space') return;
       if (e.code === 'Space') {
         e.preventDefault();
+        if (e.repeat) return;
         handlePrimaryAction();
         return;
       }
@@ -631,6 +637,9 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
 
     const onBlur = () => {
       keysRef.current.clear();
+      joystickOriginRef.current = null;
+      joystickVecRef.current = { x: 0, y: 0 };
+      setJoystickKnob({ x: 0, y: 0 });
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -707,10 +716,12 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
       const cy = ARENA_HEIGHT / 2;
       for (let b = 0; b < 2; b++) {
         const ang = bladeAngle + b * Math.PI;
-        for (const frac of [0.45, 0.85]) {
+        const axisX = Math.cos(ang), axisY = Math.sin(ang);
+        const projection = ((pos.x - cx) * axisX + (pos.y - cy) * axisY) / blenderRadius;
+        for (const frac of [Math.max(0.14, Math.min(projection, 0.91)), 0.85]) {
           const hx = cx + Math.cos(ang) * (blenderRadius * frac);
           const hy = cy + Math.sin(ang) * (blenderRadius * frac);
-          const hitR = frac === 0.85 ? 24 : 14;
+          const hitR = frac === 0.85 ? 22 : 10;
           const dx = pos.x - hx;
           const dy = pos.y - hy;
           const dist = Math.hypot(dx, dy) || 0.001;
@@ -719,8 +730,8 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             const ny = dy / dist;
             pos.x = hx + nx * (PLAYER_RADIUS + hitR + 2);
             pos.y = hy + ny * (PLAYER_RADIUS + hitR + 2);
-            knockback.vx = nx * 380;
-            knockback.vy = ny * 380;
+            knockback.vx = nx * 315;
+            knockback.vy = ny * 315;
             if (playSound && performance.now() - lastBumperSoundAtRef.current > 160) {
               lastBumperSoundAtRef.current = performance.now();
               soundFx.playBoing();
@@ -807,6 +818,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
   useEffect(() => {
     let rafId = 0;
     let prevTime = performance.now();
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const frame = (nowPerf: number) => {
       const dt = Math.min(0.05, (nowPerf - prevTime) / 1000);
@@ -815,6 +827,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
 
       const currentRoom = roomRef.current;
       const players = currentRoom.players ?? {};
+      const entries = Object.entries(players);
       const minigame = currentRoom.minigame ?? 'hot_potato';
       const isHost = currentRoom.hostId === currentUid;
       const isPlaying = currentRoom.status === 'playing';
@@ -839,21 +852,17 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
         ? [...ARENA_OBSTACLES, ...EXTRA_PORTAL_OBSTACLES]
         : ARENA_OBSTACLES;
 
-      const blenderElapsedSec = Math.max(
-        0,
-        (nowEpoch - (currentRoom.minigameState?.blenderStartedAt ?? nowEpoch)) /
-          1000
-      );
+      const arenaTime = elapsedSeconds(nowEpoch, countdownEnds || nowEpoch);
+      const blenderElapsedSec = elapsedSeconds(nowEpoch,
+        currentRoom.minigameState?.blenderStartedAt ?? (countdownEnds || nowEpoch));
       const blenderRadius = Math.max(105, 260 - blenderElapsedSec * 3.4);
-      const bladeAngle =
-        timeSec * (1.5 + Math.min(2.8, blenderElapsedSec * 0.065));
+      const bladeAngle = bladeRotation(blenderElapsedSec);
 
-      const activeIds = new Set(Object.keys(players));
       renderPlayersRef.current.forEach((_, id) => {
-        if (!activeIds.has(id)) renderPlayersRef.current.delete(id);
+        if (!Object.prototype.hasOwnProperty.call(players, id)) renderPlayersRef.current.delete(id);
       });
 
-      for (const [id, pState] of Object.entries(players)) {
+      for (const [id, pState] of entries) {
         if (!renderPlayersRef.current.has(id)) {
           renderPlayersRef.current.set(id, {
             x: pState.x,
@@ -912,7 +921,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             minigame === 'blender' ||
             minigame === 'smash_brawl'
           ) {
-            for (const [otherId, otherState] of Object.entries(players)) {
+            for (const [otherId, otherState] of entries) {
               if (otherId === currentUid || !otherState.alive) continue;
               const op = renderPlayersRef.current.get(otherId);
               if (!op) continue;
@@ -922,10 +931,10 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
               if (d < PLAYER_RADIUS * 2) {
                 const nx = dx / d;
                 const ny = dy / d;
-                localRender.x += nx * 3;
-                localRender.y += ny * 3;
-                localKnockbackRef.current.vx += nx * 45;
-                localKnockbackRef.current.vy += ny * 45;
+                localRender.x += nx * Math.min(PLAYER_RADIUS * 2 - d, 180 * dt);
+                localRender.y += ny * Math.min(PLAYER_RADIUS * 2 - d, 180 * dt);
+                localKnockbackRef.current.vx += nx * 45 * dt * 60;
+                localKnockbackRef.current.vy += ny * 45 * dt * 60;
               }
             }
           }
@@ -935,7 +944,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             localKnockbackRef.current,
             minigame,
             activeObstacles,
-            timeSec,
+            arenaTime,
             currentRoom,
             blenderRadius,
             bladeAngle,
@@ -946,6 +955,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           if (mag > 0.08) {
             localRender.facingX = ix;
             localRender.facingY = iy;
+            if (joystickOriginRef.current) blindAimAngleRef.current = Math.atan2(iy, ix);
           }
 
           if (nowPerf - lastNetSyncRef.current >= NETWORK_SYNC_INTERVAL_MS) {
@@ -982,7 +992,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
         { x: number; y: number; facingX: number; facingY: number }
       > = {};
 
-      const bombHolderEntry = Object.entries(players).find(
+      const bombHolderEntry = entries.find(
         ([, p]) => p.alive && p.isBomb
       );
       const bombHolderId = bombHolderEntry?.[0] ?? null;
@@ -990,7 +1000,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
         ? renderPlayersRef.current.get(bombHolderId)
         : null;
 
-      for (const [id, pState] of Object.entries(players)) {
+      for (const [id, pState] of entries) {
         if (id === currentUid) continue;
         const rp = renderPlayersRef.current.get(id)!;
 
@@ -999,15 +1009,18 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             botKnockbackRef.current.set(id, { vx: 0, vy: 0 });
           }
           const bKnock = botKnockbackRef.current.get(id)!;
+          const phaseSeed = botPhase(id);
           let dirX = 0;
           let dirY = 0;
-          let botSpeed = 212 * speedMult;
+          const botBoost = minigame === 'smash_brawl' &&
+            (currentRoom.minigameState?.smashSpeedUntil?.[id] ?? 0) > nowEpoch;
+          let botSpeed = 212 * (isTurboSpell ? 1.42 : 1) * (botBoost ? 1.4 : 1);
 
           if (minigame === 'hot_potato') {
             botSpeed = (pState.isBomb ? 255 : 212) * speedMult;
             if (pState.isBomb) {
               let closestDist = Infinity;
-              for (const [otherId, otherState] of Object.entries(players)) {
+              for (const [otherId, otherState] of entries) {
                 if (otherId === id || !otherState.alive) continue;
                 const otherPos = renderPlayersRef.current.get(otherId);
                 if (!otherPos) continue;
@@ -1043,15 +1056,22 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             dirY =
               (toCenterY / distC) * 0.8 + Math.sin(timeSec * 2 + rp.x) * 0.4;
           } else if (minigame === 'falling_floor') {
-            const toCenterX = ARENA_WIDTH / 2 - rp.x;
-            const toCenterY = ARENA_HEIGHT / 2 - rp.y;
-            const cLen = Math.hypot(toCenterX, toCenterY) || 1;
-            dirX =
-              Math.cos(timeSec * 1.9 + id.charCodeAt(0)) +
-              (toCenterX / cLen) * 0.45;
-            dirY =
-              Math.sin(timeSec * 2.1 + id.charCodeAt(1)) +
-              (toCenterY / cLen) * 0.45;
+            // Choose a safe neighbor before this tile collapses.
+            const col = Math.floor((rp.x - FALL_PAD_X) / FALL_TILE_W);
+            const row = Math.floor((rp.y - FALL_PAD_Y) / FALL_TILE_H);
+            let best = -Infinity;
+            for (const [dx, dy] of [[1,0], [-1,0], [0,1], [0,-1]]) {
+              const x = col + dx, y = row + dy;
+              if (x < 0 || y < 0 || x >= FALL_COLS || y >= FALL_ROWS) continue;
+              const since = brokenTilesRef.current[x + '_' + y];
+              const score = (since ? -10 - (nowEpoch - since) / 500 : 0)
+                + dx * Math.cos(phaseSeed + arenaTime * 0.6) + dy * Math.sin(phaseSeed + arenaTime * 0.6);
+              if (score > best) {
+                best = score;
+                dirX = FALL_PAD_X + (x + 0.5) * FALL_TILE_W - rp.x;
+                dirY = FALL_PAD_Y + (y + 0.5) * FALL_TILE_H - rp.y;
+              }
+            }
           } else if (minigame === 'red_light') {
             const phase = currentRoom.minigameState?.eyePhase ?? 'green';
             if (phase === 'red') {
@@ -1061,29 +1081,51 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             } else {
               dirX = 1;
               dirY = Math.sin(timeSec * 3 + rp.x * 0.02) * 0.25;
-              botSpeed = phase === 'warning' ? 120 : 210;
+              botSpeed = phase === 'warning' ? 35 : 196 + phaseSeed * 4;
             }
           } else if (minigame === 'paint_jam') {
-            dirX = Math.cos(timeSec * 1.6 + id.charCodeAt(0) * 0.7);
-            dirY = Math.sin(timeSec * 1.8 + id.charCodeAt(1) * 0.9);
+            const col = Math.floor((rp.x - PAINT_PAD_X) / PAINT_TILE_W);
+            const row = Math.floor((rp.y - PAINT_PAD_Y) / PAINT_TILE_H);
+            let best = -Infinity;
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const x = col + dx, y = row + dy;
+              if (x < 0 || y < 0 || x >= PAINT_COLS || y >= PAINT_ROWS) continue;
+              const owner = paintTilesRef.current[x + '_' + y];
+              const score = (owner === id ? -2 : owner ? 0.5 : 0)
+                + dx * Math.cos(phaseSeed + arenaTime) + dy * Math.sin(phaseSeed + arenaTime);
+              if (score > best) {
+                best = score;
+                dirX = PAINT_PAD_X + (x + 0.5) * PAINT_TILE_W - rp.x;
+                dirY = PAINT_PAD_Y + (y + 0.5) * PAINT_TILE_H - rp.y;
+              }
+            }
+            if (best === -Infinity) {
+              dirX = ARENA_WIDTH / 2 - rp.x;
+              dirY = ARENA_HEIGHT / 2 - rp.y;
+            }
           } else if (minigame === 'zero_safety') {
+            const gate = ZERO_DOOR_XS.findIndex(x => x + 42 > rp.x);
+            const blocked = currentRoom.minigameState?.doorFakeMask?.[gate] ?? -1;
+            const lane = [0, 1, 2].filter(i => i !== blocked)
+              .sort((a, b) => Math.abs(138 + a * 162 - rp.y) - Math.abs(138 + b * 162 - rp.y))[0];
             dirX = 1;
-            dirY = Math.sin(timeSec * 3.5 + id.charCodeAt(0)) * 0.55;
+            dirY = gate < 0 ? 0 : Math.max(-1, Math.min(1, (138 + lane * 162 - rp.y) / 84));
           } else if (minigame === 'lights_out') {
             const lPhase = currentRoom.minigameState?.lightsPhase ?? 'recon';
             const botHasShot =
               botShotSentRef.current.has(id) ||
               Boolean(currentRoom.minigameState?.lightsShots?.[id]);
             if (lPhase === 'darkness' && !botHasShot) {
-              dirX = Math.cos(timeSec * 1.4 + id.charCodeAt(0) * 1.1);
-              dirY = Math.sin(timeSec * 1.7 + id.charCodeAt(1) * 1.3);
+              dirX = Math.cos(timeSec * 1.4 + phaseSeed * 1.1);
+              dirY = Math.sin(timeSec * 1.7 + (phaseSeed + 1.7) * 1.3);
               botSpeed = 165;
               const phaseEnd =
                 currentRoom.minigameState?.lightsPhaseEndsAt ?? 0;
               const remDark = phaseEnd - nowEpoch;
-              if (remDark < 12500) {
+              if (remDark < 8000 - phaseSeed * 840) {
                 botShotSentRef.current.add(id);
-                const randomAngle = Math.random() * Math.PI * 2;
+                // Aim from the last visible positions, never track opponents in the dark.
+                const randomAngle = botAimRef.current.get(id) ?? Math.random() * Math.PI * 2;
                 void submitLightsOutShot(roomCode, id, rp.x, rp.y, randomAngle);
               }
             } else {
@@ -1122,7 +1164,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
 
             if (!foundTarget) {
               let bestD = Infinity;
-              for (const [otherId, otherState] of Object.entries(players)) {
+              for (const [otherId, otherState] of entries) {
                 if (otherId === id || !otherState.alive) continue;
                 const op = renderPlayersRef.current.get(otherId);
                 if (!op) continue;
@@ -1166,7 +1208,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             bKnock,
             minigame,
             activeObstacles,
-            timeSec,
+            arenaTime,
             currentRoom,
             blenderRadius,
             bladeAngle,
@@ -1230,7 +1272,21 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           void triggerMoxterChaosAuthoritative(roomCode, currentRoom, posSnap);
         }
 
-        if (minigame === 'hot_potato') {
+        const expired = currentRoom.roundEndsAt > 0 && nowEpoch >= currentRoom.roundEndsAt;
+        const race = minigame === 'red_light' || minigame === 'zero_safety';
+        if (expired && (race || minigame === 'falling_floor' || minigame === 'blender')) {
+          if (!roundActionLockRef.current) {
+            const scores: [string, number][] = [];
+            for (const [id, player] of entries) {
+              if (!player.alive) continue;
+              const pos = renderPlayersRef.current.get(id) ?? player;
+              scores.push([id, race ? Math.round(pos.x) : 1]);
+            }
+            roundActionLockRef.current = true;
+            void declareWinnerAuthoritative(roomCode, currentRoom, uniqueLeader(scores))
+              .catch(() => { roundActionLockRef.current = false; });
+          }
+        } else if (minigame === 'hot_potato') {
           const cat = currentRoom.minigameState?.kamikazeCat ?? {
             mode: 'chasing' as const,
             x: ARENA_WIDTH / 2,
@@ -1240,11 +1296,25 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             attachedToUid: null,
           };
 
-          if (cat.mode === 'chasing' && !transferInFlightRef.current) {
+          const spawn = currentRoom.lastExplosion?.at ?? countdownEnds;
+          if (catSpawn.current !== spawn || (cat.mode === 'thrown' && catFlight.current !== cat.thrownUntil)) {
+            catSpawn.current = spawn;
+            catFlight.current = cat.thrownUntil ?? 0;
+            catRenderRef.current = { x: cat.x, y: cat.y, vx: cat.vx, vy: cat.vy };
+          }
+          if (expired) {
+            if (detonatedRoundAtRef.current !== currentRoom.roundEndsAt) {
+              detonatedRoundAtRef.current = currentRoom.roundEndsAt;
+              const positions: Record<string, { x: number; y: number }> = { __cat: { ...catRenderRef.current } };
+              renderPlayersRef.current.forEach((pos, uid) => { positions[uid] = { x: pos.x, y: pos.y }; });
+              void detonateBombAuthoritative(roomCode, currentRoom, positions)
+                .catch(() => { detonatedRoundAtRef.current = 0; });
+            }
+          } else if (cat.mode === 'chasing' && !transferInFlightRef.current) {
             const catPos = catRenderRef.current;
             let closestUid: string | null = null;
             let closestDist = Infinity;
-            for (const [uid, pState] of Object.entries(players)) {
+            for (const [uid, pState] of entries) {
               if (!pState.alive) continue;
               const rp = renderPlayersRef.current.get(uid);
               if (!rp) continue;
@@ -1260,7 +1330,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
               const dx = targetRp.x - catPos.x;
               const dy = targetRp.y - catPos.y;
               const dist = Math.hypot(dx, dy) || 1;
-              const chaseSpeed = 285;
+              const chaseSpeed = 355;
               catPos.x += (dx / dist) * chaseSpeed * dt;
               catPos.y += (dy / dist) * chaseSpeed * dt;
 
@@ -1290,19 +1360,19 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             }
           } else if (cat.mode === 'thrown' && !transferInFlightRef.current) {
             const catPos = catRenderRef.current;
-            catPos.x += cat.vx * dt;
-            catPos.y += cat.vy * dt;
+            catPos.x += catPos.vx * dt;
+            catPos.y += catPos.vy * dt;
             if (catPos.x < 34 || catPos.x > ARENA_WIDTH - 34) {
-              cat.vx *= -1;
+              catPos.vx *= -1;
               catPos.x = Math.min(ARENA_WIDTH - 34, Math.max(34, catPos.x));
             }
             if (catPos.y < 34 || catPos.y > ARENA_HEIGHT - 34) {
-              cat.vy *= -1;
+              catPos.vy *= -1;
               catPos.y = Math.min(ARENA_HEIGHT - 34, Math.max(34, catPos.y));
             }
 
             let hitUid: string | null = null;
-            for (const [uid, pState] of Object.entries(players)) {
+            for (const [uid, pState] of entries) {
               if (!pState.alive) continue;
               if (
                 cat.ignoreUid === uid &&
@@ -1350,6 +1420,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
               void syncMinigameRuntimeState(roomCode, {
                 kamikazeCat: {
                   ...cat,
+                  vx: catPos.vx, vy: catPos.vy,
                   x: Math.round(catPos.x),
                   y: Math.round(catPos.y),
                 },
@@ -1363,11 +1434,12 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           ) {
             if (
               players[bombHolderId]?.isBot &&
-              nowEpoch - (currentRoom.bombTransferredAt ?? 0) >= 850
+              nowEpoch - (currentRoom.bombTransferredAt ?? 0) >=
+                Math.min(380 + botPhase(bombHolderId) * 48, Math.max(90, currentRoom.roundEndsAt - nowEpoch - 250))
             ) {
               let targetRp: InterpolatedPlayer | null = null;
               let bestD = Infinity;
-              for (const [otherId, otherState] of Object.entries(players)) {
+              for (const [otherId, otherState] of entries) {
                 if (otherId === bombHolderId || !otherState.alive) continue;
                 const op = renderPlayersRef.current.get(otherId);
                 if (!op) continue;
@@ -1382,15 +1454,16 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
               }
               if (targetRp) {
                 transferInFlightRef.current = true;
+                const lead = Math.min(bestD / 680, 0.32) * Math.min(targetRp.speed, 255);
                 const ang = Math.atan2(
-                  targetRp.y - bombHolderPos.y,
-                  targetRp.x - bombHolderPos.x
+                  targetRp.y + targetRp.facingY * lead - bombHolderPos.y,
+                  targetRp.x + targetRp.facingX * lead - bombHolderPos.x
                 );
                 catRenderRef.current = {
                   x: bombHolderPos.x,
                   y: bombHolderPos.y,
-                  vx: Math.cos(ang) * 530,
-                  vy: Math.sin(ang) * 530,
+                  vx: Math.cos(ang) * 680,
+                  vy: Math.sin(ang) * 680,
                 };
                 void throwKamikazeCat(
                   roomCode,
@@ -1408,7 +1481,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
               nowEpoch - (currentRoom.bombTransferredAt ?? 0) >=
               BOMB_COOLDOWN_MS;
             if (cooldownElapsed && !transferInFlightRef.current) {
-              for (const [otherId, otherState] of Object.entries(players)) {
+              for (const [otherId, otherState] of entries) {
                 if (otherId === bombHolderId || !otherState.alive) continue;
                 const otherPos = renderPlayersRef.current.get(otherId);
                 if (!otherPos) continue;
@@ -1438,20 +1511,8 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             }
           }
 
-          if (
-            currentRoom.roundEndsAt > 0 &&
-            nowEpoch >= currentRoom.roundEndsAt &&
-            detonatedRoundAtRef.current !== currentRoom.roundEndsAt
-          ) {
-            detonatedRoundAtRef.current = currentRoom.roundEndsAt;
-            const latestPositions: Record<string, { x: number; y: number }> = {};
-            renderPlayersRef.current.forEach((pos, uid) => {
-              latestPositions[uid] = { x: pos.x, y: pos.y };
-            });
-            void detonateBombAuthoritative(roomCode, currentRoom, latestPositions);
-          }
         } else if (minigame === 'blender' && !roundActionLockRef.current) {
-          for (const [uid, pState] of Object.entries(players)) {
+          for (const [uid, pState] of entries) {
             if (!pState.alive) continue;
             const rp = renderPlayersRef.current.get(uid);
             if (!rp) continue;
@@ -1473,15 +1534,8 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
               break;
             }
           }
-          if (currentRoom.roundEndsAt > 0 && nowEpoch >= currentRoom.roundEndsAt) {
-            const firstAlive =
-              Object.entries(players).find(([, p]) => p.alive)?.[0] ?? null;
-            roundActionLockRef.current = true;
-            void declareWinnerAuthoritative(roomCode, currentRoom, firstAlive);
-          }
         } else if (minigame === 'falling_floor') {
-          let dirtyTiles = false;
-          for (const [uid, pState] of Object.entries(players)) {
+          for (const [uid, pState] of entries) {
             if (!pState.alive) continue;
             const rp = renderPlayersRef.current.get(uid);
             if (!rp) continue;
@@ -1506,7 +1560,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             const steppedAt = brokenTilesRef.current[key];
             if (!steppedAt) {
               brokenTilesRef.current[key] = nowEpoch;
-              dirtyTiles = true;
+              pendingTiles.current = true;
             } else if (nowEpoch - steppedAt >= 750 && !roundActionLockRef.current) {
               roundActionLockRef.current = true;
               void eliminatePlayerAuthoritative(
@@ -1521,11 +1575,12 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
               break;
             }
           }
-          if (dirtyTiles && nowPerf - lastMinigameSyncRef.current > 120) {
+          if (pendingTiles.current && nowPerf - lastMinigameSyncRef.current > 120) {
+            pendingTiles.current = false;
             lastMinigameSyncRef.current = nowPerf;
             void syncMinigameRuntimeState(roomCode, {
-              brokenTiles: brokenTilesRef.current,
-            });
+              brokenTiles: { ...brokenTilesRef.current },
+            }).catch(() => { pendingTiles.current = true; });
           }
         } else if (minigame === 'red_light') {
           const curPhase = currentRoom.minigameState?.eyePhase ?? 'green';
@@ -1540,7 +1595,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
                 : 'green';
             const nextDur =
               nextPhase === 'green'
-                ? 2400 + Math.random() * 1400
+                ? 1250 + Math.random() * 850
                 : nextPhase === 'warning'
                 ? 950
                 : 1900 + Math.random() * 1100;
@@ -1556,12 +1611,12 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             });
           }
 
-          for (const [uid, pState] of Object.entries(players)) {
+          for (const [uid, pState] of entries) {
             if (!pState.alive) continue;
             const rp = renderPlayersRef.current.get(uid);
             if (!rp) continue;
 
-            if (rp.x >= RED_LIGHT_FINISH_X && !roundActionLockRef.current) {
+            if (curPhase !== 'red' && rp.x >= RED_LIGHT_FINISH_X && !roundActionLockRef.current) {
               roundActionLockRef.current = true;
               void declareWinnerAuthoritative(roomCode, currentRoom, uid);
               break;
@@ -1585,8 +1640,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             }
           }
         } else if (minigame === 'paint_jam') {
-          let dirtyPaint = false;
-          for (const [uid, pState] of Object.entries(players)) {
+          for (const [uid, pState] of entries) {
             if (!pState.alive) continue;
             const rp = renderPlayersRef.current.get(uid);
             if (!rp) continue;
@@ -1601,14 +1655,15 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             const key = `${col}_${row}`;
             if (paintTilesRef.current[key] !== uid) {
               paintTilesRef.current[key] = uid;
-              dirtyPaint = true;
+              pendingTiles.current = true;
             }
           }
-          if (dirtyPaint && nowPerf - lastMinigameSyncRef.current > 140) {
+          if (pendingTiles.current && (expired || nowPerf - lastMinigameSyncRef.current > 140)) {
+            pendingTiles.current = false;
             lastMinigameSyncRef.current = nowPerf;
             void syncMinigameRuntimeState(roomCode, {
-              paintTiles: paintTilesRef.current,
-            });
+              paintTiles: { ...paintTilesRef.current },
+            }).catch(() => { pendingTiles.current = true; });
           }
 
           if (
@@ -1621,14 +1676,11 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             Object.values(paintTilesRef.current).forEach((owner) => {
               counts[owner] = (counts[owner] ?? 0) + 1;
             });
-            const topWinner =
-              Object.entries(counts).sort(([, a], [, b]) => b - a)[0]?.[0] ??
-              Object.keys(players)[0] ??
-              null;
+            const topWinner = uniqueLeader(Object.entries(counts));
             void declareWinnerAuthoritative(roomCode, currentRoom, topWinner);
           }
         } else if (minigame === 'zero_safety' && !roundActionLockRef.current) {
-          for (const [uid, pState] of Object.entries(players)) {
+          for (const [uid, pState] of entries) {
             if (!pState.alive) continue;
             const rp = renderPlayersRef.current.get(uid);
             if (rp && rp.x >= ZERO_FINISH_X) {
@@ -1643,17 +1695,25 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           const phaseEnds = ms?.lightsPhaseEndsAt ?? 0;
 
           if (lPhase === 'recon' && phaseEnds > 0 && nowEpoch >= phaseEnds) {
+            botAimRef.current.clear();
+            for (const [id, bot] of entries) {
+              if (!bot.isBot || !bot.alive) continue;
+              const others = entries.filter(([key, p]) => key !== id && p.alive);
+              const target = others[Math.floor(Math.random() * others.length)]?.[1];
+              if (target) botAimRef.current.set(id, Math.atan2(target.y - bot.y, target.x - bot.x)
+                + (Math.random() - 0.5) * 0.65);
+            }
             roundActionLockRef.current = true;
             void syncMinigameRuntimeState(roomCode, {
               lightsPhase: 'darkness',
-              lightsPhaseEndsAt: nowEpoch + 15000,
+              lightsPhaseEndsAt: nowEpoch + 9500,
               lightsShots: {},
               lightsHits: {},
             }).finally(() => {
               roundActionLockRef.current = false;
             });
           } else if (lPhase === 'darkness') {
-            const aliveEntries = Object.entries(players).filter(
+            const aliveEntries = entries.filter(
               ([, p]) => p.alive
             );
             const shots = ms?.lightsShots ?? {};
@@ -1700,13 +1760,11 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
                 }
               });
 
-              const shuffledOrder = aliveEntries
-                .map(([uid]) => uid)
-                .sort(() => Math.random() - 0.5);
+              const shuffledOrder = shuffled(aliveEntries.map(([uid]) => uid));
 
               void syncMinigameRuntimeState(roomCode, {
                 lightsPhase: 'reveal',
-                lightsPhaseEndsAt: nowEpoch + 2100,
+                lightsPhaseEndsAt: nowEpoch + 1250,
                 lightsRevealOrder: shuffledOrder,
                 lightsRevealIndex: 0,
                 lightsHits: hits,
@@ -1727,19 +1785,19 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             if (curIdx + 1 < order.length) {
               void syncMinigameRuntimeState(roomCode, {
                 lightsRevealIndex: curIdx + 1,
-                lightsPhaseEndsAt: nowEpoch + 2100,
+                lightsPhaseEndsAt: nowEpoch + 1250,
               }).finally(() => {
                 roundActionLockRef.current = false;
               });
             } else {
               const hits = ms?.lightsHits ?? {};
               const hitUids = Object.keys(hits);
-              const aliveAfter = Object.entries(players).filter(
+              const aliveAfter = entries.filter(
                 ([uid, p]) => p.alive && !hits[uid]
               );
 
-              if (aliveAfter.length <= 1) {
-                const winnerId = aliveAfter[0]?.[0] ?? null;
+              if (aliveAfter.length <= 1 || expired || (ms?.lightsRoundNum ?? 1) >= 4) {
+                const winnerId = aliveAfter.length === 1 ? aliveAfter[0][0] : null;
                 void declareWinnerAuthoritative(
                   roomCode,
                   currentRoom,
@@ -1833,7 +1891,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             smashStateDirty = true;
           }
 
-          for (const [uid, pState] of Object.entries(players)) {
+          for (const [uid, pState] of entries) {
             if (!pState.alive) continue;
             const rp = renderPlayersRef.current.get(uid);
             if (!rp) continue;
@@ -1897,15 +1955,21 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
               ? pendingAtk.y + Math.sin(pendingAtk.angle) * 85
               : pendingAtk.y + Math.sin(pendingAtk.angle) * 26;
 
-            for (const [targetUid, tState] of Object.entries(players)) {
-              if (targetUid === pendingAtk.uid || !tState.alive) continue;
+            // The network event has one target. Apply damage and impulse to the same player.
+            const distanceFromHit = (id: string) => {
+              const p = renderPlayersRef.current.get(id);
+              return p ? Math.hypot(p.x - originX, p.y - originY) : Infinity;
+            };
+            for (const [targetUid, tState] of entries.slice().sort(([a], [b]) => distanceFromHit(a) - distanceFromHit(b))) {
+              if (targetUid === pendingAtk.uid || !tState.alive ||
+                    (smashRespawnGraceRef.current.get(targetUid) ?? 0) > nowEpoch) continue;
               const trp = renderPlayersRef.current.get(targetUid);
               if (!trp) continue;
               const dist = Math.hypot(trp.x - originX, trp.y - originY);
               if (dist <= range) {
                 const newDmg = (damage[targetUid] ?? 0) + addDmg;
                 damage[targetUid] = newDmg;
-                const launchSpd = baseKb * (1 + newDmg / 65);
+                const launchSpd = Math.min(1100, baseKb * (0.78 + newDmg / 95));
                 const dirAng = Math.atan2(
                   trp.y - pendingAtk.y,
                   trp.x - pendingAtk.x
@@ -1921,6 +1985,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
                   at: nowEpoch,
                 };
                 smashStateDirty = true;
+                break;
               }
             }
 
@@ -1946,7 +2011,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           }
 
           if (!roundActionLockRef.current) {
-            for (const [uid, pState] of Object.entries(players)) {
+            for (const [uid, pState] of entries) {
               if (!pState.alive) continue;
               const graceUntil = smashRespawnGraceRef.current.get(uid) ?? 0;
               if (nowEpoch < graceUntil) continue;
@@ -1980,18 +2045,18 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           ) {
             roundActionLockRef.current = true;
             const stocks = ms?.smashStocks ?? {};
-            const sorted = Object.entries(players)
+            const sorted = entries
               .filter(([, p]) => p.alive)
               .sort(([idA], [idB]) => {
                 const sDiff = (stocks[idB] ?? 0) - (stocks[idA] ?? 0);
                 if (sDiff !== 0) return sDiff;
                 return (damage[idA] ?? 0) - (damage[idB] ?? 0);
               });
-            void declareWinnerAuthoritative(
-              roomCode,
-              currentRoom,
-              sorted[0]?.[0] ?? null
-            );
+            const first = sorted[0]?.[0];
+            const second = sorted[1]?.[0];
+            const draw = first && second && (stocks[first] ?? 0) === (stocks[second] ?? 0)
+              && (damage[first] ?? 0) === (damage[second] ?? 0);
+            void declareWinnerAuthoritative(roomCode, currentRoom, draw ? null : first ?? null);
           }
         }
       }
@@ -2025,8 +2090,8 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
       const canvas = canvasRef.current;
       if (canvas) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const targetW = ARENA_WIDTH * dpr;
-        const targetH = ARENA_HEIGHT * dpr;
+        const targetW = Math.round(ARENA_WIDTH * dpr);
+        const targetH = Math.round(ARENA_HEIGHT * dpr);
         if (canvas.width !== targetW || canvas.height !== targetH) {
           canvas.width = targetW;
           canvas.height = targetH;
@@ -2035,9 +2100,9 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.save();
-          ctx.scale(dpr, dpr);
+          ctx.scale(targetW / ARENA_WIDTH, targetH / ARENA_HEIGHT);
 
-          if (screenShakeRef.current > 0.2) {
+          if (!reducedMotion.matches && screenShakeRef.current > 0.2) {
             const sx = (Math.random() - 0.5) * screenShakeRef.current * 2;
             const sy = (Math.random() - 0.5) * screenShakeRef.current * 2;
             ctx.translate(sx, sy);
@@ -2046,40 +2111,12 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
             screenShakeRef.current = 0;
           }
 
-          if (minigame === 'blender') {
-            drawBlenderArena(ctx, timeSec, blenderRadius, bladeAngle);
-          } else if (minigame === 'falling_floor') {
-            drawFallingFloorArena(ctx, nowEpoch, brokenTilesRef.current);
-          } else if (minigame === 'red_light') {
-            drawRedLightArena(
-              ctx,
-              timeSec,
-              currentRoom.minigameState?.eyePhase ?? 'green'
-            );
-          } else if (minigame === 'paint_jam') {
-            drawPaintJamArena(ctx, paintTilesRef.current, players);
-          } else if (minigame === 'zero_safety') {
-            drawZeroSafetyArena(ctx, timeSec, currentRoom.minigameState);
-          } else if (minigame === 'lights_out') {
-            drawLightsOutArena(
-              ctx,
-              getLightsOutBounds(currentRoom.minigameState?.lightsRoundNum ?? 1)
-            );
-          } else if (minigame === 'smash_brawl') {
-            drawSmashArena(
-              ctx,
-              timeSec,
-              currentRoom.minigameState?.smashDrops ?? []
-            );
-          } else {
-            drawCartoonArena(
-              ctx,
-              timeSec,
-              activeObstacles,
-              jamSplatsRef.current,
-              Boolean(activeChaos)
-            );
-          }
+          arenas[minigame].draw({
+            ctx, room: currentRoom, now: nowEpoch, time: arenaTime,
+            angle: bladeAngle, radius: blenderRadius, obstacles: activeObstacles,
+            chaos: Boolean(activeChaos), splats: jamSplatsRef.current,
+            paint: paintTilesRef.current, broken: brokenTilesRef.current,
+          });
 
           const fuseRemainingSec =
             currentRoom.roundEndsAt > 0
@@ -2088,7 +2125,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           const cooldownActive =
             nowEpoch - (currentRoom.bombTransferredAt ?? 0) < BOMB_COOLDOWN_MS;
 
-          const sortedEntries = Object.entries(players).sort(
+          const sortedEntries = entries.sort(
             ([idA, a], [idB, b]) => {
               if (a.alive !== b.alive) return a.alive ? 1 : -1;
               const ya = renderPlayersRef.current.get(idA)?.y ?? a.y;
@@ -2301,7 +2338,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
     const dx = clientX - joystickOriginRef.current.x;
     const dy = clientY - joystickOriginRef.current.y;
     const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(dist, maxRadius);
+    const clamped = dist < 5 ? 0 : Math.min(dist, maxRadius);
     const angle = Math.atan2(dy, dx);
     const kx = Math.cos(angle) * clamped;
     const ky = Math.sin(angle) * clamped;
@@ -2318,9 +2355,11 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
     const rp = renderPlayersRef.current.get(currentUid);
     if (!canvas || !rp) return;
     const rect = canvas.getBoundingClientRect();
-    const wx = ((e.clientX - rect.left) / rect.width) * ARENA_WIDTH;
-    const wy = ((e.clientY - rect.top) / rect.height) * ARENA_HEIGHT;
-    blindAimAngleRef.current = Math.atan2(wy - rp.y, wx - rp.x);
+    const point = aimPoint(e.clientX - rect.left, e.clientY - rect.top,
+      rect.width, rect.height, ARENA_WIDTH, ARENA_HEIGHT);
+    if (!point) return false;
+    blindAimAngleRef.current = Math.atan2(point.y - rp.y, point.x - rp.x);
+    return true;
   };
 
   return (
@@ -2328,8 +2367,10 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
       <div className="cartoon-card p-2 sm:p-2.5 bg-[#A84CF5] shadow-portal w-full">
         <canvas
           ref={canvasRef}
-          onMouseMove={handleCanvasPointerMove}
-          onClick={handlePrimaryAction}
+          onPointerMove={handleCanvasPointerMove}
+          onClick={event => {
+            if (handleCanvasPointerMove(event)) handlePrimaryAction();
+          }}
           className="w-full max-h-[calc(100vh-145px)] aspect-[16/10] object-contain rounded-2xl block bg-[#FFF8EE] mx-auto cursor-crosshair"
         />
       </div>
@@ -2382,6 +2423,7 @@ export const HotPotatoCanvas: React.FC<HotPotatoCanvasProps> = ({
           onPointerMove={handleJoystickPointerMove}
           onPointerUp={handleJoystickPointerUp}
           onPointerCancel={handleJoystickPointerUp}
+          onLostPointerCapture={handleJoystickPointerUp}
           className="fixed sm:absolute bottom-6 left-6 z-30 w-28 h-28 rounded-full bg-white/85 backdrop-blur-sm border-4 border-ink shadow-cartoon flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
           aria-label="Joystick táctil"
         >
